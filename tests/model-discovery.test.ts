@@ -144,8 +144,8 @@ describe("live model discovery durability", () => {
 				listRemote: async () =>
 					asyncItems([
 						{
-							name: "models/gemini-4-carbon",
-							displayName: "Gemini 4 Carbon",
+							name: "models/gemini-5-preview",
+							displayName: "Gemini 5 Preview",
 							supportedActions: ["generateContent"],
 						},
 					]),
@@ -158,7 +158,7 @@ describe("live model discovery durability", () => {
 			setDiscoveredModels([]);
 			ensureDiscoveredHydrated(cacheFile);
 			assert.ok(
-				listDiscoveredModels().some((m) => m.id === "gemini-4-carbon"),
+				listDiscoveredModels().some((m) => m.id === "gemini-5-preview"),
 				"matching key should hydrate cached models from disk",
 			);
 

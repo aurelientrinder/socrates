@@ -6,6 +6,8 @@ import { graphStore } from "../src/store/graph.ts";
 import { PATHS, SOURCES_FILE } from "../config.ts";
 import { callCost, jobCost, sessionCost, turnCost } from "../src/server/pricing.ts";
 import { sumSteps } from "../src/core/prices.ts";
+import { listDiscoveredModels, setDiscoveredModels } from "../src/llm/catalog.ts";
+import { modelFromListing } from "../src/llm/discovery.ts";
 import type { CallUsage, ExtractionRunUsage, JobRecord, TurnUsage } from "../src/core/contracts.ts";
 
 const call = (over: Partial<CallUsage> = {}): CallUsage => ({
@@ -41,10 +43,41 @@ test("cache writes: precise short/one-hour costs and honest unknown historical s
 	assert.equal(callCost({ ...usage, cacheWrite1hTokens: undefined }, "google:gemini-3.8-flash"), null);
 });
 
-test("unknown model, absent or invalid required usage is null, never fake zero", () => {
+test("callCost prices Gemini 4 Neon, Carbon, Argon, and Hydrogen accurately", () => {
+	const u = call({ inputTokens: 1_000_000, outputTokens: 1_000_000, cacheReadTokens: 1_000_000 });
+	// Neon: $3 in / $15 out / $0.15 cached
+	assert.ok(Math.abs(callCost(u, "google:gemini-4-neon")! - 18.15) < 1e-9);
+	// Carbon: $4 in / $20 out / $0.20 cached
+	assert.ok(Math.abs(callCost(u, "google:gemini-4-carbon")! - 24.2) < 1e-9);
+	// Argon: $4 in / $20 out / $0.20 cached
+	assert.ok(Math.abs(callCost(u, "google:gemini-4-argon")! - 24.2) < 1e-9);
+	// Hydrogen: $1.50 in / $7.50 out / $0.075 cached
+	assert.ok(Math.abs(callCost(u, "google:gemini-4-hydrogen")! - 9.075) < 1e-9);
+});
+
+test("unknown model, absent or invalid required usage, or unpriced discovered model is null, never fake zero", () => {
 	assert.equal(callCost(call(), "not/a-model"), null);
 	assert.equal(callCost(call({ outputTokens: undefined }), "openai:gpt-5"), null);
 	for (const value of [-1, NaN, Infinity]) assert.equal(callCost(call({ inputTokens: value }), "openai:gpt-5"), null);
+
+	const saved = listDiscoveredModels();
+	try {
+		const discovered = modelFromListing({
+			name: "models/gemini-5-unpriced",
+			displayName: "Gemini 5 Unpriced",
+			supportedActions: ["generateContent"],
+		})!;
+		setDiscoveredModels([discovered]);
+		assert.equal(callCost(call({ inputTokens: 1000, outputTokens: 500 }), "google:gemini-5-unpriced"), null);
+		const totals = sessionCost({
+			turns: [{ id: "t1", messageId: "m1", at: "x", model: "google:gemini-5-unpriced", steps: [call({ inputTokens: 1000, outputTokens: 500 })] }],
+		});
+		assert.equal(totals.unpriced, 1);
+		assert.equal(totals.cost, 0);
+		assert.equal(totals.turnCosts.t1, null);
+	} finally {
+		setDiscoveredModels(saved);
+	}
 });
 
 test("turn/session costs sum calls and count unpriced separately", () => {
