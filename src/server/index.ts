@@ -14,6 +14,7 @@ export * from "./sync.ts";
 export * from "./review.ts";
 export * from "./flashcards.ts";
 export * from "./exams.ts";
+export * from "./study.ts";
 export * from "./cheatsheets.ts";
 export * from "./graph.ts";
 export * from "./handwriting.ts";

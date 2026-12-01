@@ -23,6 +23,7 @@ import { PATHS } from "../../config.ts";
 import { calibrationAnswers, type CalibrationAnswer } from "../core/calibration.ts";
 import { extractMissClasses, type MissClassEvent } from "../core/diagnostics.ts";
 import { planNodeMessageIds, recallEvents, type RecallEvent } from "../core/retention.ts";
+import { studyCalibrationAnswers, studyRecallEvents } from "../core/study.ts";
 import { writeFileAtomic } from "../store/fs-atomic.ts";
 import { stores } from "./stores.ts";
 
@@ -80,16 +81,23 @@ function buildDigest(id: string, src: ChatDigest["src"]): ChatDigest | null {
 	if (!record) return null;
 	const planMessages = planNodeMessageIds(record.messages);
 	const misses = extractMissClasses(record.messages);
+	const studyStamps = (record.study?.problems ?? [])
+		.flatMap((p) => [p.createdAt, p.solvedAt])
+		.map((s) => (s ? Date.parse(s) : NaN))
+		.filter((t) => Number.isFinite(t));
 	return {
 		version: DIGEST_VERSION,
 		chatId: id,
 		title: record.title,
 		src,
-		events: recallEvents(record),
+		events: [...recallEvents(record), ...studyRecallEvents(record)],
 		...(Object.keys(planMessages).length > 0 ? { planMessages } : {}),
 		...(misses.length > 0 ? { misses } : {}),
-		calibration: calibrationAnswers(record),
-		stamps: record.messages.map((m) => (m as { timestamp?: number }).timestamp).filter((t): t is number => typeof t === "number" && Number.isFinite(t)),
+		calibration: [...calibrationAnswers(record), ...studyCalibrationAnswers(record)],
+		stamps: [
+			...record.messages.map((m) => (m as { timestamp?: number }).timestamp).filter((t): t is number => typeof t === "number" && Number.isFinite(t)),
+			...studyStamps,
+		],
 	};
 }
 

@@ -31,6 +31,7 @@ import { flashcardStore } from "../store/flashcards.ts";
 import { activeFsrsWeights, clearFsrsWeights, readStoredFsrsWeights, saveFsrsWeights } from "../store/fsrs-weights.ts";
 import { graphRevision } from "./graph.ts";
 import { stores } from "./stores.ts";
+import { abortStudyRuns } from "./study.ts";
 import { isTurnRunning } from "./turn-liveness.ts";
 
 /**
@@ -139,6 +140,7 @@ export async function deleteChatSession(chatId: string, mode: ChatDeleteMode): P
 
 	// THE SYNC BLOCK — no awaits below (see the doc comment). Order:
 	// ledgers → jobs → the chat record.
+	abortStudyRuns(chatId);
 	const stats = deleteChatTraces(stores.graphStore, chatId, mode);
 	const jobsRemoved = stores.jobStore.deleteJobsForChat(chatId);
 	stores.chatStore.deleteChat(chatId);

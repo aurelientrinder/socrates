@@ -669,7 +669,10 @@ function SessionsSidebar() {
 		const q = query.trim();
 		let list = chats;
 		if (list && kindFilter !== "all") {
-			list = list.filter((c) => (c.kind ?? "teach") === kindFilter);
+			list = list.filter((c) => {
+				const k = c.kind ?? "teach";
+				return kindFilter === "practice" ? k === "study" || k === "practice" : k === kindFilter;
+			});
 		}
 		if (!list) return list;
 		if (!q) return list;
@@ -1100,7 +1103,7 @@ function SessionsSidebar() {
 									: "border-transparent! text-muted-foreground hover:text-foreground",
 							)}
 						>
-							{f === "teach" ? "Learn" : f === "all" ? "All" : "Practice"}
+							{f === "teach" ? "Learn" : f === "all" ? "All" : "Study"}
 						</button>
 					))}
 					<div role="radiogroup" aria-label="Group sessions by" data-testid="session-group-by" className="ml-auto flex rounded-full bg-ink-soft p-0.5 text-[12.5px]">
