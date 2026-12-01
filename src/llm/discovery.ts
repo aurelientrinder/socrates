@@ -3,7 +3,8 @@
  * (`models.list`) and adds any the baked catalog does not know yet, so a
  * newly released Gemini model shows up in Settings without an app update.
  * A model Google keeps restricted (not returned for the key) never appears.
- * Costs for discovered-only models are unknown, so they price at zero.
+ * Costs for discovered-only models are unknown (stored as zeros and treated
+ * as unpriced by the pricing calculator and model picker).
  */
 import { GoogleGenAI } from "@google/genai";
 import {

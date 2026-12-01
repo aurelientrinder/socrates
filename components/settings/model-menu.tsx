@@ -25,6 +25,7 @@ import { fuzzyScore } from "@/src/core";
 import { formatTokens } from "@/components/usage-format";
 
 function priceLabel(cost: ModelCatalogEntry["cost"]): string {
+	if (cost.input === 0 && cost.output === 0) return "—";
 	const fmt = (n: number) => `$${n < 1 ? n.toFixed(2).replace(/0$/, "") : n.toFixed(2)}`;
 	return `${fmt(cost.input)}/${fmt(cost.output)}`;
 }
@@ -146,7 +147,10 @@ export function ModelMenuList({
 						>
 							<span className="flex items-start justify-between gap-2">
 								<span className="min-w-0 break-words text-card-foreground">{m.name}</span>
-								<span className="shrink-0 tabular-nums text-muted-foreground" title="USD per 1M tokens in/out">
+								<span
+									className="shrink-0 tabular-nums text-muted-foreground"
+									title={m.cost.input === 0 && m.cost.output === 0 ? "Pricing unavailable" : "USD per 1M tokens in/out"}
+								>
 									{priceLabel(m.cost)}
 								</span>
 							</span>
