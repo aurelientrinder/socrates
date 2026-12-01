@@ -61,7 +61,8 @@ import { AbortTurnDialog, type AbortMode } from "@/components/abort-turn-dialog"
 import { ArrowRightIcon, BookOpenIcon, DumbbellIcon, FlagIcon, RepeatIcon, WaypointsIcon } from "lucide-react";
 import { SessionClassKindTile } from "@/components/sidebar";
 import { sessionDisplay } from "@/components/session-display";
-import type { PlanBlockData } from "@/src/core";
+import { StudyProblemCard } from "@/components/study-problem-card";
+import type { ExamAnswer, PlanBlockData, StudyView } from "@/src/core";
 import { numberCitations } from "@/src/core";
 import { QuestionDock, type WarmupStep } from "@/components/question-dock";
 import { SessionFind } from "@/components/session-find";
@@ -254,6 +255,7 @@ export function Chat({
 	title,
 	initialMessages,
 	initialAsides,
+	initialStudy = null,
 	initialPrompt,
 	initiallyInFlight,
 	initiallyCompacting = false,
@@ -265,11 +267,13 @@ export function Chat({
 	initialMessages: LhMessage[];
 	/** Side questions already asked while a quiz question waited. */
 	initialAsides?: ChatAside[];
+	/** Study mode state (kind === "study"): sanitized problems, answers, and grades. */
+	initialStudy?: StudyView | null;
 	/** The session kind (practice sessions, owner 2026-10-04): practice
 	 *  renders no phase chip (no probe→teach arc applies) and a Practice
 	 *  tag rides the header instead. Review sessions (spaced repetition)
 	 *  likewise carry a Review tag with their progress. */
-	kind?: "teach" | "practice" | "review";
+	kind?: "teach" | "practice" | "review" | "study";
 	initialPrompt?: string;
 	/** A teacher turn is running server-side but attached to no client
 	 * (navigated away mid-turn, returned while in flight). */
@@ -537,7 +541,7 @@ export function Chat({
 	const reviewProgress = useMemo(() => reviewTally(nativeMessages), [nativeMessages]);
 	// WARM-UP RECALL: a learn or practice session that opened with a few
 	// earlier topics — the same tally reads its progress while it runs.
-	const warmingUp = kind !== "review" && warmupActive(nativeMessages);
+	const warmingUp = kind !== "review" && kind !== "study" && warmupActive(nativeMessages);
 
 	const localStream = status === "submitted" || status === "streaming";
 	const busy = localStream || turnInFlight;
@@ -893,10 +897,17 @@ export function Chat({
 			throw err;
 		}
 		if (!res.ok || seq !== syncSeqRef.current) return;
-		const record = (await res.json()) as { messages?: LhMessage[]; turns?: TurnUsage[]; pricing?: SessionPricing; asides?: ChatAside[] };
+		const record = (await res.json()) as {
+			messages?: LhMessage[];
+			turns?: TurnUsage[];
+			pricing?: SessionPricing;
+			asides?: ChatAside[];
+			study?: StudyView | null;
+		};
 		if (seq !== syncSeqRef.current) return;
 		if (Array.isArray(record.turns)) setTurns(record.turns);
 		if (Array.isArray(record.asides)) setAsides(record.asides);
+		if (record.study !== undefined) setStudyView(record.study);
 		setPricing(record.pricing);
 		if (!Array.isArray(record.messages)) return;
 		setMessages(record.messages);
@@ -909,6 +920,112 @@ export function Chat({
 			void send({ type: "continue" });
 		}
 	}, [chatId, setMessages, send, status]);
+
+	/* STUDY MODE: sanitized problems, polling while generating/grading, and
+	 * Solve / Next / Retry / Autosave actions. */
+	const [studyView, setStudyView] = useState<StudyView | null>(initialStudy);
+	const [studyBusy, setStudyBusy] = useState(false);
+	const studyHasPending = Boolean(
+		kind === "study" && studyView?.problems.some((p) => p.status === "generating" || p.status === "grading"),
+	);
+	const prevGradingRef = useRef<Set<string>>(new Set());
+	useEffect(() => {
+		if (kind !== "study" || !studyView) return;
+		const nowGrading = new Set(studyView.problems.filter((p) => p.status === "grading").map((p) => p.id));
+		let newlyGraded = false;
+		for (const id of prevGradingRef.current) {
+			const cur = studyView.problems.find((p) => p.id === id);
+			if (cur?.status === "graded") newlyGraded = true;
+		}
+		prevGradingRef.current = nowGrading;
+		if (newlyGraded) {
+			attachToRunningTurn();
+			void syncFromServer();
+		}
+	}, [kind, studyView, attachToRunningTurn, syncFromServer]);
+
+	useEffect(() => {
+		if (kind !== "study" || !studyHasPending) return;
+		const timer = setInterval(() => {
+			void fetch(`/api/study/${chatId}`, { cache: "no-store" })
+				.then((r) => (r.ok ? (r.json() as Promise<StudyView>) : null))
+				.then((next) => {
+					if (next) setStudyView(next);
+				})
+				.catch(() => {});
+		}, 2500);
+		return () => clearInterval(timer);
+	}, [kind, chatId, studyHasPending]);
+
+	const handleSaveStudyAnswers = useCallback(
+		async (problemId: string, patch: Record<string, ExamAnswer>): Promise<boolean> => {
+			try {
+				const res = await fetch(`/api/study/${chatId}/answers`, {
+					method: "PUT",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({ problemId, answers: patch }),
+				});
+				return res.ok;
+			} catch {
+				return false;
+			}
+		},
+		[chatId],
+	);
+
+	const handleSolveStudy = useCallback(
+		async (problemId: string, answers: Record<string, ExamAnswer>) => {
+			setStudyBusy(true);
+			try {
+				const res = await fetch(`/api/study/${chatId}/solve`, {
+					method: "POST",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({ problemId, answers }),
+				});
+				if (res.ok) {
+					const next = (await res.json()) as StudyView;
+					setStudyView(next);
+				}
+			} finally {
+				setStudyBusy(false);
+			}
+		},
+		[chatId],
+	);
+
+	const handleNextStudy = useCallback(async () => {
+		setStudyBusy(true);
+		try {
+			const res = await fetch(`/api/study/${chatId}/next`, { method: "POST" });
+			if (res.ok) {
+				const body = (await res.json()) as { view?: StudyView };
+				if (body.view) setStudyView(body.view);
+				await syncFromServer();
+			}
+		} finally {
+			setStudyBusy(false);
+		}
+	}, [chatId, syncFromServer]);
+
+	const handleRetryStudy = useCallback(
+		async (problemId: string) => {
+			setStudyBusy(true);
+			try {
+				const res = await fetch(`/api/study/${chatId}/retry`, {
+					method: "POST",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({ problemId }),
+				});
+				if (res.ok) {
+					const next = (await res.json()) as StudyView;
+					setStudyView(next);
+				}
+			} finally {
+				setStudyBusy(false);
+			}
+		},
+		[chatId],
+	);
 
 	// The settled terminal's other half (stream-reattach wave): the
 	// transport resolved turn-settled — no turn running, the record is
@@ -1557,6 +1674,16 @@ export function Chat({
 							<RepeatIcon aria-hidden="true" className="size-3" />
 							Warm-up {reviewProgress.done}/{reviewProgress.total}
 						</span>
+					) : kind === "study" ? (
+						<span
+							data-testid="phase-chip"
+							data-phase="study"
+							aria-hidden="true"
+							className="pointer-events-none flex shrink-0 select-none items-center gap-1.5 text-[13px] text-muted-foreground"
+						>
+							<DumbbellIcon className="size-3" />
+							Study
+						</span>
 					) : kind === "practice" ? (
 						<span
 							data-testid="phase-chip"
@@ -1584,7 +1711,7 @@ export function Chat({
 							<div className="min-w-4 flex-1" aria-hidden="true" />
 					</>
 					)}
-					{sessionTimer && <SessionTimerChip budget={sessionTimer.budget} spent={sessionTimer.spent} />}
+					{sessionTimer && kind !== "study" && <SessionTimerChip budget={sessionTimer.budget} spent={sessionTimer.spent} />}
 					{/* Finish and recap (redesign wave): one click asks the tutor to
 					    close the session well, so stopping is an ending. */}
 					{/* The plan chip (owner, plan-placement round): session-level
@@ -1633,7 +1760,7 @@ export function Chat({
 						</button>
 </Hint>
 					)}
-					{kind !== "review" && messages.length > 0 && (
+					{kind !== "review" && kind !== "study" && messages.length > 0 && (
 						<button
 							type="button"
 							data-testid="finish-recap"
@@ -1741,6 +1868,25 @@ export function Chat({
 												return <CompactionCutDivider key={pi} data={part.data as CompactionDividerData} />;
 											case "data-practice-thinking":
 												return <ThinkingCard key={pi} data={part.data as PracticeThinkingData} />;
+											case "data-study-problem": {
+												const pid = (part.data as { problemId?: string } | null)?.problemId;
+												const entry = pid ? studyView?.problems.find((p) => p.id === pid) : undefined;
+												if (!entry) return null;
+												const isLatest = studyView?.problems.at(-1)?.id === entry.id;
+												return (
+													<div key={pi} className="my-2">
+														<StudyProblemCard
+															entry={entry}
+															isLatest={isLatest}
+															busyAction={studyBusy}
+															onSaveAnswers={handleSaveStudyAnswers}
+															onSolve={handleSolveStudy}
+															onNext={handleNextStudy}
+															onRetry={handleRetryStudy}
+														/>
+													</div>
+												);
+											}
 											case "data-practice-next":
 												// The learner's move-on signal (owner round 16): a compact
 												// centered mono-caps line — chrome, the dismissal register.

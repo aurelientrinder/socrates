@@ -33,7 +33,7 @@ function chatFile(id: string): string {
  *  phase, busy, pendingQuestion) is already announced by turn-started /
  *  turn-settled, which the sidebar refetches on. Silence here is law,
  *  not oversight. */
-function createChat(title: string, kind?: "practice" | "review"): ChatRecord {
+function createChat(title: string, kind?: "practice" | "review" | "study"): ChatRecord {
 	const now = new Date().toISOString();
 	const record: ChatRecord = {
 		id: `chat_${Date.now().toString(36)}_${crypto.randomUUID().slice(0, 8)}`,
@@ -41,10 +41,9 @@ function createChat(title: string, kind?: "practice" | "review"): ChatRecord {
 		createdAt: now,
 		updatedAt: now,
 		messages: [],
-		// Practice sessions carry the marker; teach stays ABSENT (absence
+		// Practice, review, and study sessions carry the marker; teach stays ABSENT (absence
 		// reads as teach — pre-practice records never migrate).
-		// Review sessions (spaced repetition) carry theirs the same way.
-		...(kind === "practice" || kind === "review" ? { kind } : {}),
+		...(kind === "practice" || kind === "review" || kind === "study" ? { kind } : {}),
 	};
 	fs.mkdirSync(PATHS.chats, { recursive: true });
 	writeChat(record);
@@ -319,6 +318,15 @@ function saveTree(id: string, tree: PlanTree | undefined): void {
 	writeChat(record);
 }
 
+/** Persist Study mode state (problems, draft answers, grades) on a study chat. */
+function saveStudy(id: string, study: import("../core/study.ts").StudyState): void {
+	const record = getChat(id);
+	if (!record) throw new Error(`Chat not found: ${id}`);
+	record.study = study;
+	record.updatedAt = new Date().toISOString();
+	writeChat(record);
+}
+
 export const chatStore: ChatStore = {
 	createChat,
 	getChat,
@@ -326,6 +334,7 @@ export const chatStore: ChatStore = {
 	saveMessages,
 	saveTurn,
 	saveTree,
+	saveStudy,
 	saveSettings,
 	renameChat,
 	deleteChat,

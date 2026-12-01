@@ -72,7 +72,7 @@ export function StudyFlowStrip({
 	warmingUp,
 }: {
 	chatId: string;
-	kind: "teach" | "practice" | "review";
+	kind: "teach" | "practice" | "review" | "study";
 	warmingUp: boolean;
 }) {
 	const router = useRouter();

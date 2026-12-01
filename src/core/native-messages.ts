@@ -83,7 +83,9 @@ export interface LhMarkerMessage {
 		| "problem-dismissed"
 		| "compaction"
 		| "review-context"
-		| "warmup-done";
+		| "warmup-done"
+		| "study-problem"
+		| "study-solved";
 	/** The model-facing text ("" for plan blocks — UI-only). */
 	content: string;
 	display: boolean;
@@ -284,6 +286,34 @@ export function newNextMessage(): LhMarkerMessage {
 		content: NEXT_PROBLEM_TEXT,
 		display: true,
 		details: {},
+		timestamp: Date.now(),
+	};
+}
+
+/** Study mode inline problem anchor (UI-only — toLlmMessages filters it;
+ *  the live problem + draft answers are injected into the Study agent context). */
+export function newStudyProblemMessage(problemId: string): LhMarkerMessage {
+	return {
+		id: newMessageId(),
+		role: "custom",
+		customType: "study-problem",
+		content: "",
+		display: true,
+		details: { problemId },
+		timestamp: Date.now(),
+	};
+}
+
+/** Study mode post-Solve grading summary for the model (hidden in UI since
+ *  the inline StudyProblemCard already renders the full marked breakdown). */
+export function newStudySolvedMessage(problemId: string, content: string): LhMarkerMessage {
+	return {
+		id: newMessageId(),
+		role: "custom",
+		customType: "study-solved",
+		content,
+		display: false,
+		details: { problemId },
 		timestamp: Date.now(),
 	};
 }
@@ -603,9 +633,9 @@ export function toLlmMessages(messages: readonly AgentMessage[]): Message[] {
 		}
 		if (role === "custom") {
 			const marker = m as LhMarkerMessage;
-			// UI-only markers: plan blocks, and problem dismissals (the
+			// UI-only markers: plan blocks, study-problem anchors, and problem dismissals (the
 			// synthesized conclude pair carries the model's face).
-			if (marker.customType === "plan-block" || marker.customType === "problem-dismissed") continue;
+			if (marker.customType === "plan-block" || marker.customType === "problem-dismissed" || marker.customType === "study-problem") continue;
 			// The ACTIVE compaction marker already rendered as the head —
 			// never twice. (Stale markers before the cut are unreachable; a
 			// marker whose cut could not resolve has no head and renders as

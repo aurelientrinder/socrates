@@ -11,6 +11,7 @@ import {
 	gradeByCode,
 	problemCountFor,
 	sanitizeAnswers,
+	type ExamAnswer,
 	type ExamProblem,
 	type ExamRecord,
 	type ExamSummary,
@@ -24,6 +25,7 @@ import { modelsNotConfigured } from "../core/settings.ts";
 import { examStore, newExamId } from "../store/exams.ts";
 import { notesLibrary } from "../store/notes.ts";
 import { retentionAcrossSessions } from "./chats.ts";
+import { handwritingKey, readSketch } from "./handwriting.ts";
 import { providerKeyPresent } from "./keys.ts";
 import { effectiveSettings, stores } from "./stores.ts";
 
@@ -70,7 +72,7 @@ export class ExamError extends Error {
 	}
 }
 
-function examinerRun(signal: AbortSignal): ExaminerRun {
+export function examinerRun(signal: AbortSignal): ExaminerRun {
 	if (examEngineOverride.current) return { engine: examEngineOverride.current, signal };
 	const spec = resolveExamSpec(stores.settingsStore.readSettings());
 	if (!spec) throw new ExamError("Choose a model first (Settings, Models).", 503, modelsNotConfigured(["strong"]));
@@ -271,6 +273,76 @@ export function beginExam(id: string, now: number = Date.now()): ExamView {
 	return getExamView(id, now)!;
 }
 
+/** Merge an incoming sanitized answer patch with existing persisted answers,
+ *  preserving full sketch.data / sketchText if the client sent back a thumb-only
+ *  sketch (e.g., after a page reload). */
+export function mergePreservingSketchData(
+	existing: Readonly<Record<string, ExamAnswer>>,
+	incoming: Readonly<Record<string, ExamAnswer>>,
+): Record<string, ExamAnswer> {
+	const merged: Record<string, ExamAnswer> = { ...existing };
+	for (const [partId, next] of Object.entries(incoming)) {
+		const prev = existing[partId];
+		if (next.sketch && !next.sketch.data && prev?.sketch?.data && prev.sketch.thumb === next.sketch.thumb) {
+			merged[partId] = {
+				...next,
+				sketch: prev.sketch,
+				...(prev.sketchText && !next.sketchText ? { sketchText: prev.sketchText } : {}),
+			};
+		} else {
+			merged[partId] = next;
+		}
+	}
+	return merged;
+}
+
+/** Transcribe any attached reMarkable sketches that do not yet have sketchText,
+ *  so the quote-verified grader can read and quote handwritten working. */
+export async function prepareAnswersForGrading(
+	answers: Readonly<Record<string, ExamAnswer>>,
+	signal?: AbortSignal,
+): Promise<Record<string, ExamAnswer>> {
+	const out: Record<string, ExamAnswer> = { ...answers };
+	const apiKey = handwritingKey();
+	for (const [partId, ans] of Object.entries(answers)) {
+		if (!ans.sketch?.data || ans.sketchText?.trim()) continue;
+		if (!apiKey) {
+			out[partId] = {
+				...ans,
+				sketchText: "(Handwritten reMarkable page attached, but no Gemini API key is configured to read it.)",
+			};
+			continue;
+		}
+		try {
+			const text = await readSketch(Uint8Array.from(Buffer.from(ans.sketch.data, "base64")), { apiKey, signal });
+			out[partId] = {
+				...ans,
+				sketchText: text || "(Handwritten reMarkable page attached, but no writing could be read on it.)",
+			};
+		} catch (err) {
+			const msg = err instanceof Error ? err.message : "unknown error";
+			out[partId] = {
+				...ans,
+				sketchText: `(Handwritten reMarkable page attached, but could not be read: ${msg})`,
+			};
+		}
+	}
+	return out;
+}
+
+/** Drop full base64 sketch payloads after grading while keeping thumbnails and transcriptions. */
+export function stripSketchData(answers: Readonly<Record<string, ExamAnswer>>): Record<string, ExamAnswer> {
+	const out: Record<string, ExamAnswer> = {};
+	for (const [partId, ans] of Object.entries(answers)) {
+		if (ans.sketch?.data) {
+			out[partId] = { ...ans, sketch: { mimeType: ans.sketch.mimeType, thumb: ans.sketch.thumb } };
+		} else {
+			out[partId] = ans;
+		}
+	}
+	return out;
+}
+
 export function saveExamAnswers(id: string, patch: unknown, now: number = Date.now()): { savedAt: string } {
 	const record = examStore.get(id);
 	if (!record) throw new ExamError("Exam not found.", 404);
@@ -281,13 +353,13 @@ export function saveExamAnswers(id: string, patch: unknown, now: number = Date.n
 	}
 	const savedAt = new Date(now).toISOString();
 	const answers = sanitizeAnswers(record.problems, patch, savedAt);
-	examStore.save({ ...record, answers: { ...record.answers, ...answers } });
+	examStore.save({ ...record, answers: mergePreservingSketchData(record.answers, answers) });
 	return { savedAt };
 }
 
 function submitRecord(record: ExamRecord, patch: unknown, timedOut: boolean, now: number): ExamRecord {
 	const late = deadlinePassed(record, now);
-	const answers = patch && !late ? { ...record.answers, ...sanitizeAnswers(record.problems, patch, new Date(now).toISOString()) } : record.answers;
+	const answers = patch && !late ? mergePreservingSketchData(record.answers, sanitizeAnswers(record.problems, patch, new Date(now).toISOString())) : record.answers;
 	const saved = examStore.save({
 		...record,
 		answers,
@@ -317,6 +389,13 @@ async function grade(id: string): Promise<void> {
 	try {
 		const record = examStore.get(id);
 		if (!record) return;
+		const hasSketches = Object.values(record.answers).some((a) => a.sketch?.data && !a.sketchText?.trim());
+		let preparedAnswers = record.answers;
+		if (hasSketches) {
+			examStore.update(id, (r) => ({ ...r, phase: "Reading your handwritten pages" }));
+			preparedAnswers = await prepareAnswersForGrading(record.answers, controller.signal);
+			examStore.update(id, (r) => ({ ...r, answers: preparedAnswers }));
+		}
 		// Only a part the code cannot grade (written work) needs a model, so a
 		// paper of choice and numeric questions is graded even without one.
 		let run: ExaminerRun | undefined;
@@ -325,11 +404,12 @@ async function grade(id: string): Promise<void> {
 		for (const [i, problem] of record.problems.entries()) {
 			if (problem.parts.every((p) => grades[p.id])) continue; // graded before a retry
 			examStore.update(id, (r) => ({ ...r, phase: `Grading problem ${i + 1} of ${record.problems.length}` }));
-			Object.assign(grades, await gradeOne(getRun, problem, record.answers));
+			Object.assign(grades, await gradeOne(getRun, problem, preparedAnswers));
 			examStore.update(id, (r) => ({ ...r, grades: { ...grades } }));
 		}
 		examStore.update(id, (r) => ({
 			...r,
+			answers: stripSketchData(preparedAnswers),
 			grades,
 			status: "graded",
 			gradedAt: new Date().toISOString(),
@@ -347,7 +427,7 @@ async function grade(id: string): Promise<void> {
 	}
 }
 
-async function gradeOne(getRun: () => ExaminerRun, problem: ExamProblem, answers: ExamRecord["answers"]): Promise<Record<string, PartGrade>> {
+export async function gradeOne(getRun: () => ExaminerRun, problem: ExamProblem, answers: ExamRecord["answers"]): Promise<Record<string, PartGrade>> {
 	const code: Record<string, PartGrade> = {};
 	for (const part of problem.parts) {
 		const g = gradeByCode(part, answers[part.id]);
