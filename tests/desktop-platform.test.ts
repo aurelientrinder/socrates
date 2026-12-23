@@ -153,11 +153,12 @@ describe("desktop release workflow", () => {
 		if?: string; run?: string; uses?: string; env?: Record<string, string>;
 		with?: { script?: string; "xcode-version"?: string };
 	};
+	type MatrixEntry = { os: string; platform: string; builder_args?: string };
 	type Workflow = {
 		concurrency: { group: string; "cancel-in-progress": boolean };
 		jobs: Record<string, {
 			needs?: string | string[]; steps: Step[]; "runs-on"?: string;
-			strategy?: { matrix: { include: { os: string; platform: string; builder_args?: string }[] } };
+			strategy?: { matrix: { include: MatrixEntry[] | string } };
 		}>;
 	};
 	const yaml = require("js-yaml") as { load(source: string): Workflow };
@@ -223,10 +224,21 @@ describe("desktop release workflow", () => {
 		}
 	});
 
+	function resolveMatrixInclude(include: MatrixEntry[] | string | undefined, opts?: { skipMac?: boolean }): MatrixEntry[] {
+		if (Array.isArray(include)) return include;
+		if (typeof include !== "string") assert.fail(`expected matrix.include array or expression, got ${typeof include}`);
+		const match = include.match(/^\$\{\{\s*fromJSON\(inputs\.skip_mac\s*&&\s*'([^']+)'\s*\|\|\s*'([^']+)'\)\s*\}\}$/);
+		assert.ok(match, `unexpected matrix.include expression: ${include}`);
+		return JSON.parse(opts?.skipMac ? match[1]! : match[2]!) as MatrixEntry[];
+	}
+
 	it("pairs Icon Composer packaging with macOS 26 and Xcode selection, retaining macOS 15 CI", () => {
-		const mac = packaging.strategy?.matrix.include.find(entry => entry.platform === "mac-arm64");
+		const defaultMatrix = resolveMatrixInclude(packaging.strategy?.matrix.include, { skipMac: false });
+		const mac = defaultMatrix.find(entry => entry.platform === "mac-arm64");
 		assert.equal(mac?.os, "macos-26", "actool's .icon compiler needs macOS 26 host frameworks, not just newer Xcode");
 		assert.equal(mac?.builder_args, "--mac --arm64");
+		const skipMacMatrix = resolveMatrixInclude(packaging.strategy?.matrix.include, { skipMac: true });
+		assert.deepEqual(skipMacMatrix.map(entry => entry.platform), ["windows-x64", "linux-x64"]);
 		assert.equal(packaging["runs-on"], "${{ matrix.os }}");
 		const xcodeIndex = packaging.steps.findIndex(step => step.uses === "maxim-lobanov/setup-xcode@v1");
 		assert.ok(xcodeIndex >= 0);
@@ -237,7 +249,7 @@ describe("desktop release workflow", () => {
 		assert.ok(buildIndex > xcodeIndex, "select Xcode before packaging compiles the icon");
 
 		const ci = yaml.load(readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8"));
-		const ciMac = ci.jobs.standalone?.strategy?.matrix.include.find(entry => entry.platform === "mac-arm64");
+		const ciMac = resolveMatrixInclude(ci.jobs.standalone?.strategy?.matrix.include).find(entry => entry.platform === "mac-arm64");
 		assert.equal(ciMac?.os, "macos-15", "ordinary CI keeps older macOS build/boot coverage");
 	});
 
