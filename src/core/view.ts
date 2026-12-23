@@ -486,6 +486,17 @@ function projectMarker(marker: LhMarkerMessage, out: LhViewMessage[]): void {
 			// UI-only (the ask-style dismissal): the synthesized conclude
 			// pair — which rides the NEXT input — carries the record's face.
 			return;
+		case "study-problem": {
+			out.push({
+				id: marker.id,
+				role: "user",
+				parts: [{ type: "data-study-problem", id: `sp_${marker.id}`, data: marker.details }],
+			});
+			return;
+		}
+		case "study-solved":
+			// Model-only follow-up prompt after Solve: the inline StudyProblemCard already shows the graded breakdown.
+			return;
 		case "compaction": {
 			// THE MOMENT DIVIDER (owner round 14): minimal centered small
 			// text at the compaction moment — where the user currently is

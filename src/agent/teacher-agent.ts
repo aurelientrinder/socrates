@@ -16,6 +16,7 @@ import {
 } from "./tools.ts";
 import { practiceTools, type PracticeToolContext } from "./tools/practice.ts";
 import { reviewTools, type ReviewToolContext } from "./tools/review.ts";
+import { studyTools, type StudyToolContext } from "./tools/study.ts";
 import { healToolRecord } from "./tools/heal.ts";
 import { quizInputObject, quizInputProblems } from "../core/question-core.ts";
 import { QUESTION_TOOLS, type EnabledTools } from "../core/pending.ts";
@@ -49,7 +50,7 @@ import { usageWasAdmitted } from "./unadmitted-usage.ts";
 
 /** Which agent's prompt directory to compose. Practice (2026-10-04)
  *  composes ONLY its own directory — see prompt-segments.ts. */
-export type AgentKind = "prober" | "teacher" | "practice" | "review";
+export type AgentKind = "prober" | "teacher" | "practice" | "review" | "study";
 
 // P2 (2026-09-19): segment discovery + override resolution live in ONE
 // canonical place now — src/store/prompt-overrides.ts (listSourceSegments
@@ -90,6 +91,7 @@ const composedInstructions: Record<AgentKind, string> = {
 	teacher: composeInstructions("teacher"),
 	practice: composeInstructions("practice"),
 	review: composeInstructions("review"),
+	study: composeInstructions("study"),
 };
 
 // Money channel (wave 4): the chat-handler passes a per-turn collector;
@@ -132,6 +134,8 @@ export interface AgentBuildOptions {
 	 *  <chatId>.jsonl via providerEventObserver — the GLM-truncation /
 	 *  DeepSeek-id incident layer. Absent or env-off → no observer. */
 	chatId?: string;
+	/** Optional dynamic per-turn context appended to the system prompt (used by Study mode for active problem + draft answers). */
+	extraSystemContext?: string;
 }
 
 /**
@@ -184,7 +188,7 @@ function baseAgentOptions(kind: AgentKind, opts: AgentBuildOptions, tools: Agent
 		? composeInstructions(kind, opts.promptSwitches)
 		: composedInstructions[kind]!;
 	const languageLine = replyLanguageInstruction(opts.replyLanguage);
-	const systemPrompt = languageLine ? `${basePrompt}\n\n---\n\n${languageLine}` : basePrompt;
+	const systemPrompt = [basePrompt, languageLine, opts.extraSystemContext].filter(Boolean).join("\n\n---\n\n");
 	// Debug recorder (owner, 2026-10-04): raw provider events when
 	// LH_PROVIDER_EVENTS=1 and the caller handed a chatId; undefined is
 	// the normal no-observer path (tests, env-off).
@@ -340,9 +344,20 @@ export function createReviewAgent(ctx: ReviewToolContext, opts: AgentBuildOption
 	return baseAgentOptions("review", opts, Object.values(tools));
 }
 
+/**
+ * The STUDY TUTOR (study mode): built for kind:"study" sessions. Helps clarify
+ * and guide without giving answers until Solve is pressed, and can spawn the
+ * next verified problem via `next_problem` once the current problem is graded.
+ */
+export function createStudyAgent(ctx: StudyToolContext, opts: AgentBuildOptions = {}) {
+	const tools = opts.tools ?? studyTools(ctx);
+	return baseAgentOptions("study", opts, Object.values(tools));
+}
+
 export type ProberAgent = ReturnType<typeof createProberAgent>;
 export type TeacherAgent = ReturnType<typeof createTeacherAgent>;
 export type PracticeAgent = ReturnType<typeof createPracticeAgent>;
 export type ReviewAgent = ReturnType<typeof createReviewAgent>;
-export type TeachingAgent = ProberAgent | TeacherAgent | PracticeAgent | ReviewAgent;
+export type StudyAgent = ReturnType<typeof createStudyAgent>;
+export type TeachingAgent = ProberAgent | TeacherAgent | PracticeAgent | ReviewAgent | StudyAgent;
 

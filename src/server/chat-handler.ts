@@ -3,10 +3,14 @@ import {
 	createPracticeAgent,
 	createReviewAgent,
 	createProberAgent,
+	createStudyAgent,
 	createTeacherAgent,
 	type AgentBuildOptions,
 	type TeachingAgent,
 } from "../agent/teacher-agent.ts";
+import { formatStudyProblemForTutor, latestStudyProblem } from "../core/study.ts";
+import { prepareAnswersForGrading } from "./exams.ts";
+import { requestNextStudyProblem, setStudyFollowUpRunner } from "./study.ts";
 import { piEngineForSpec, type PiEngine } from "../agent/models.ts";
 import { reconstructRequestCause } from "../core/native-messages.ts";
 import { createJobRunner } from "../agent/subagents/runner.ts";
@@ -143,6 +147,11 @@ setTurnRunner(async (chatId, input) => {
 	// and onFinish (persist, extraction, endTurn) only runs when it drains.
 	await res.arrayBuffer().catch(() => undefined);
 	return res.status;
+});
+
+setStudyFollowUpRunner(async (chatId, marker) => {
+	const res = await handleChatInput(chatId, { type: "steers", steers: [marker] });
+	await res.arrayBuffer().catch(() => undefined);
 });
 /** The settings-resolved engine for one role — BYOK (owner, 2026-09-22):
  *  the chain (role override → slot → NOTHING) may end empty, and undefined
@@ -494,7 +503,7 @@ export async function handleChatInput(
 	// warm-up queue runs the reviewer until the warm-up is over (the
 	// warmup-done marker, appended by the input that finished or skipped
 	// it — already in `merged` on that turn), then its own agent.
-	const warmingUp = record.kind !== "review" && warmupActive(merged);
+	const warmingUp = record.kind !== "review" && record.kind !== "study" && warmupActive(merged);
 	// BYOK (owner, 2026-09-22): the conversation chain was resolved by the
 	// turn gate above (chat.model override → strong slot → refused) — the
 	// engine build is pure from here; thinking levels clamp natively.
@@ -503,6 +512,28 @@ export async function handleChatInput(
 	// Provider-qualified stamp (model slots wave): matches the price table's
 	// provider:id keys.
 	const modelId = `${engine.model.provider}:${engine.model.id}`;
+	// For Study mode, inject the latest problem + learner's live draft answers
+	// (and transcribe any unread reMarkable sketches so the tutor can inspect them).
+	let extraSystemContext: string | undefined;
+	if (record.kind === "study") {
+		const freshRecord = stores.chatStore.getChat(chatId);
+		const freshStudy = freshRecord?.study;
+		let latest = latestStudyProblem(freshStudy);
+		if (latest && latest.status === "active" && freshStudy) {
+			const needsRead = Object.values(latest.answers).some((a) => a.sketch?.data && !a.sketchText?.trim());
+			if (needsRead) {
+				const prepared = await prepareAnswersForGrading(latest.answers);
+				latest = { ...latest, answers: prepared };
+				stores.chatStore.saveStudy?.(chatId, {
+					...freshStudy,
+					problems: freshStudy.problems.map((p) => (p.id === latest!.id ? latest! : p)),
+				});
+			}
+		}
+		if (latest?.problem) {
+			extraSystemContext = formatStudyProblemForTutor(latest);
+		}
+	}
 	// Tests inject a factory: the agent is stateless per turn, so each
 	// request builds a fresh one off the record — the factory mirrors that
 	// seam exactly. Wave B: the record IS the agent state (native messages;
@@ -526,6 +557,7 @@ export async function handleChatInput(
 		// prompt fresh per turn, swapping in any enabled override segments.
 		promptSwitches: effective.agent.prompts,
 		replyLanguage: effective.agent.replyLanguage,
+		...(extraSystemContext ? { extraSystemContext } : {}),
 	};
 	// PRACTICE BRANCH (owner design, 2026-10-04): a kind:"practice"
 	// session builds the practitioner from turn 1 — no prober→teacher
@@ -539,6 +571,21 @@ export async function handleChatInput(
 				// the review quiz only, validated against the session's queue
 				// (a review session's, or a learn/practice session's warm-up).
 				createReviewAgent({ chatId, chatStore: stores.chatStore }, agentOpts)
+		: record.kind === "study"
+			? createStudyAgent(
+					{
+						onNextProblem: () => {
+							try {
+								const res = requestNextStudyProblem(chatId);
+								return { ok: true, problemId: res.problemId };
+							} catch (err) {
+								return { ok: false, reason: err instanceof Error ? err.message : String(err) };
+							}
+						},
+						notes: stores.notesLibrary,
+					},
+					agentOpts,
+				)
 		: record.kind === "practice"
 			? createPracticeAgent(
 					{
@@ -672,7 +719,7 @@ export async function handleChatInput(
 				// is the deliverable). Review sessions likewise: their answers
 				// reach the memory model through the retention fold, not the graph.
 				// A warm-up turn is review too: nothing new to extract.
-				if (record.kind !== "practice" && record.kind !== "review" && !warmingUp && extractionEnabled(effective.graph)) {
+				if (record.kind !== "practice" && record.kind !== "review" && record.kind !== "study" && !warmingUp && extractionEnabled(effective.graph)) {
 					// Fresh per-turn read of the graph section's chunk budget
 					// (extraction-UX redesign, 2026-09-24): the trigger compares
 					// against it and the pipeline's batches share it.

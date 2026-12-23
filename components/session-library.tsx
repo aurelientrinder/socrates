@@ -16,11 +16,12 @@ type KindFilter = "all" | ChatKind;
 const FILTERS: { id: KindFilter; label: string }[] = [
 	{ id: "all", label: "All" },
 	{ id: "teach", label: "Learn" },
+	{ id: "study", label: "Study" },
 	{ id: "practice", label: "Practice" },
 	{ id: "review", label: "Review" },
 ];
 
-const KIND_LABEL: Record<ChatKind, string> = { teach: "Learn", practice: "Practice", review: "Review" };
+const KIND_LABEL: Record<ChatKind, string> = { teach: "Learn", study: "Study", practice: "Practice", review: "Review" };
 
 /**
  * EVERY SESSION (the Library's second half, redesign wave): the full

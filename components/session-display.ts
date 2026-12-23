@@ -25,6 +25,8 @@ const TEACH = /^Teach me (.+?)(?:, starting from what I already know.*)?\.?$/;
 const DRILL = /^Drill · (\d+ weak spots?)$/;
 const REVIEW = /^Review · (\d+ topics?)$/;
 
+const STUDY_PREFIX = /^Study:\s*/;
+
 export function sessionDisplay(chat: Pick<ChatListItem, "title" | "kind">): SessionDisplay {
 	const title = chat.title.trim() || "Untitled session";
 	const kind = chat.kind ?? "teach";
@@ -34,6 +36,10 @@ export function sessionDisplay(chat: Pick<ChatListItem, "title" | "kind">): Sess
 		const review = REVIEW.exec(title);
 		if (review) return { variant: "review", name: "Review", kindLabel: "Spaced review", chip: review[1] ?? null };
 		return { variant: "review", name: title, kindLabel: "Review", chip: null };
+	}
+	if (kind === "study") {
+		const name = title.replace(STUDY_PREFIX, "").trim() || title;
+		return { variant: "practice", name, kindLabel: "Study", chip: null };
 	}
 	if (kind === "practice") {
 		const notes = NOTES_PRACTICE.exec(title);

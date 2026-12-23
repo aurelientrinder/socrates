@@ -36,7 +36,7 @@ export interface ChatStore {
 	/** Create a session record (persisted immediately). */
 	/** Create a session record; kind "practice" marks a practice session
 	 *  (absent = teach, the default). */
-	createChat(title: string, kind?: "practice" | "review"): ChatRecord;
+	createChat(title: string, kind?: "practice" | "review" | "study"): ChatRecord;
 	/** The full record, or null if unknown id / corrupt file. */
 	getChat(id: string): ChatRecord | null;
 	/** All sessions, newest activity first (the sidebar's list view). */
@@ -48,6 +48,8 @@ export interface ChatStore {
 	saveTurn?(id: string, messages: LhMessage[], turnUsage?: TurnUsage): void;
 	/** Persist the session plan tree (or clear when undefined during rewind). */
 	saveTree(id: string, tree: PlanTree | undefined): void;
+	/** Persist Study mode state (problems, draft answers, grades) on a study chat. */
+	saveStudy?(id: string, study: import("./study.ts").StudyState): void;
 	/** Append one usage entry to the record's turn log (the money channel,
 	 * 2026-09): idempotent per turn id — each request carries its own, so
 	 * a turn persisted twice appends once while continuation turns (which

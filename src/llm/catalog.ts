@@ -2,9 +2,8 @@
  * The Gemini model catalog: static metadata (cost, context, thinking levels)
  * for the models Google lists in its public docs, plus anything discovered
  * live from the user's own key (see discovery.ts). A model Google has not
- * published to the API (for example Gemini 4 Carbon, restricted to selected
- * partners) is simply absent until Google's `models.list` returns it for
- * the key in use.
+ * published to the API is simply absent until Google's `models.list` returns
+ * it for the key in use.
  */
 import baked from "./gemini-models.json" with { type: "json" };
 import type { Api, Model, ModelThinkingLevel, Usage } from "./types.ts";

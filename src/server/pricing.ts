@@ -13,9 +13,13 @@ function catalogModel(id: string) {
 	return piModels().getModel(id.slice(0, colon), id.slice(colon + 1));
 }
 
+function hasKnownPricing(cost: { input: number; output: number; cacheRead: number; cacheWrite: number }): boolean {
+	return cost.input > 0 || cost.output > 0 || cost.cacheRead > 0 || cost.cacheWrite > 0;
+}
+
 export function callCost(call: Partial<CallUsage>, modelId: string): number | null {
 	const model = catalogModel(modelId);
-	if (!model || call.inputTokens === undefined || call.outputTokens === undefined) return null;
+	if (!model || !hasKnownPricing(model.cost) || call.inputTokens === undefined || call.outputTokens === undefined) return null;
 	const input = call.inputTokens;
 	const output = call.outputTokens;
 	const cacheRead = call.cacheReadTokens ?? 0;

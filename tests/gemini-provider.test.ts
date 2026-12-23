@@ -21,15 +21,18 @@ const ctx = (messages: Message[]) => normalizeContext({ systemPrompt: "be brief"
 afterEach(() => setDiscoveredModels([]));
 
 describe("the Gemini catalog", () => {
-	it("lists Gemini 4 Argon and no Claude or other provider", () => {
+	it("lists Gemini 4 models and no Claude or other provider", () => {
 		const ids = listModels().map((m) => m.id);
 		assert.ok(ids.includes("gemini-4-argon"));
+		assert.ok(ids.includes("gemini-4-carbon"));
+		assert.ok(ids.includes("gemini-4-hydrogen"));
+		assert.ok(ids.includes("gemini-4-neon"));
 		assert.ok(listModels().every((m) => m.provider === "google" && m.id.startsWith("gemini-")));
 		assert.equal(getModel("anthropic", "claude-haiku-5-5"), undefined);
 	});
 
-	it("does not invent Gemini 4 Carbon: it stays absent until Google lists it for the key", () => {
-		assert.equal(getModel("google", "gemini-4-carbon"), undefined);
+	it("does not invent unbaked models: they stay absent until Google lists them for the key", () => {
+		assert.equal(getModel("google", "gemini-5-preview"), undefined);
 	});
 
 	it("thinking truth for 3.8 Flash: low|medium|high, off clamps up", () => {
@@ -170,21 +173,21 @@ describe("live model discovery", () => {
 		assert.deepEqual(getSupportedThinkingLevels(m), ["low", "medium", "high"]);
 	});
 
-	it("adds a model Google lists for the key (Carbon appears once it is granted) and keeps the baked ones", async () => {
+	it("adds a model Google lists for the key (unbaked model appears once granted) and keeps the baked ones", async () => {
 		const real = globalThis.fetch;
 		const savedKey = process.env.GEMINI_API_KEY;
 		process.env.GEMINI_API_KEY = "test-key-not-real-1";
 		globalThis.fetch = async () => new Response(JSON.stringify({ models: [
 			{ name: "models/gemini-3.8-flash", displayName: "Gemini 3.8 Flash", supportedGenerationMethods: ["generateContent"] },
-			{ name: "models/gemini-4-carbon", displayName: "Gemini 4 Carbon", inputTokenLimit: 1048576, outputTokenLimit: 65536, supportedGenerationMethods: ["generateContent", "countTokens"] },
+			{ name: "models/gemini-5-preview", displayName: "Gemini 5 Preview", inputTokenLimit: 1048576, outputTokenLimit: 65536, supportedGenerationMethods: ["generateContent", "countTokens"] },
 			{ name: "models/text-embedding-004", supportedGenerationMethods: ["embedContent"] },
 		] }), { headers: { "content-type": "application/json" } });
 		try {
-			assert.equal(getModel("google", "gemini-4-carbon"), undefined);
+			assert.equal(getModel("google", "gemini-5-preview"), undefined);
 			await refreshDiscoveredModels(true);
-			const carbon = getModel("google", "gemini-4-carbon");
-			assert.ok(carbon, "listed for this key → selectable");
-			assert.equal(carbon!.name, "Gemini 4 Carbon");
+			const preview = getModel("google", "gemini-5-preview");
+			assert.ok(preview, "listed for this key → selectable");
+			assert.equal(preview!.name, "Gemini 5 Preview");
 			assert.equal(getModel("google", "gemini-3.8-flash")!.cost.input, 0.75, "baked metadata wins for known models");
 			assert.equal(getModel("google", "text-embedding-004"), undefined);
 		} finally {

@@ -28,7 +28,9 @@ import type { EmissionStats } from "./graph.ts";
  *  "review" marks a spaced-repetition review session — the review agent
  *  quizzes the due topics listed in its review-context marker (one
  *  graded question per topic), no extraction, no graph writes. */
-export type ChatKind = "teach" | "practice" | "review";
+import type { StudyState } from "../study.ts";
+
+export type ChatKind = "teach" | "practice" | "review" | "study";
 
 export interface ChatRecord {
 	id: string;
@@ -38,6 +40,8 @@ export interface ChatRecord {
 	messages: LhMessage[];
 	/** The session's kind — absent = teach (pre-practice records). */
 	kind?: ChatKind;
+	/** Study mode state (kind === "study"): generated multi-part problems, draft answers, and grades. */
+	study?: StudyState;
 	/** The session's plan tree (vision §2) — written by plan tools via saveTree. */
 	tree?: PlanTree;
 	/** Append-only usage log (observability, 2026-09): one entry per model

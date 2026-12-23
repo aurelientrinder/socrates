@@ -29,6 +29,7 @@
  */
 
 import { CONFIDENT_MISS_FLOOR, type CalibrationAnswer } from "./calibration.ts";
+import { isAnswerSketch, type AnswerSketch } from "./question-core.ts";
 import { GRADE_AGAIN, GRADE_GOOD, GRADE_HARD, parseTopicKey, SHAKY_CONFIDENCE, type RecallEvent, type RecallGrade } from "./retention.ts";
 
 // ─── the record ─────────────────────────────────────────────────────────────
@@ -96,6 +97,10 @@ export interface ExamAnswer {
 	choice?: number;
 	/** The learner's stated chance this part is right (a CONFIDENCE_STOPS value). */
 	confidence?: number;
+	/** Optional handwritten working page captured from a reMarkable tablet. */
+	sketch?: AnswerSketch;
+	/** Server-side handwriting transcription of sketch, used by the quote-verified grader. */
+	sketchText?: string;
 	updatedAt: string;
 }
 
@@ -618,16 +623,22 @@ export function quoteFound(answer: string, quote: string): boolean {
 	return true;
 }
 
-/** What the grader can quote from: the working plus the typed final value. */
+/** What the grader can quote from: the working, any transcribed reMarkable page, plus the typed final value. */
 export function answerText(answer: ExamAnswer | undefined): string {
 	if (!answer) return "";
-	return [answer.text, answer.final ? `Final answer: ${answer.final}` : ""].filter((s) => s.trim()).join("\n");
+	return [
+		answer.text,
+		answer.sketchText ? `(Handwritten working from reMarkable:)\n${answer.sketchText}` : "",
+		answer.final ? `Final answer: ${answer.final}` : "",
+	]
+		.filter((s) => s.trim())
+		.join("\n");
 }
 
 export function isBlank(part: ExamPart, answer: ExamAnswer | undefined): boolean {
 	if (!answer) return true;
 	if (part.kind === "choice") return answer.choice === undefined;
-	return !answer.text.trim() && !answer.final?.trim();
+	return !answer.text.trim() && !answer.final?.trim() && !answer.sketch && !answer.sketchText?.trim();
 }
 
 /** A choice part, or a blank one: no model needed. null = the rubric grader's job. */
@@ -758,7 +769,10 @@ export function finalizeRubricGrades(
 			let awarded = Math.min(item.points, Math.max(0, Math.round((c?.awarded ?? 0) * 2) / 2));
 			const evidence = c?.evidence.trim() ?? "";
 			if (item.final && part.numeric) {
-				const value = parseNumber(answer?.final?.trim() ? answer.final : undefined) ?? lastNumberIn(answer?.text);
+				const value =
+					parseNumber(answer?.final?.trim() ? answer.final : undefined) ??
+					lastNumberIn(answer?.text) ??
+					lastNumberIn(answer?.sketchText);
 				const exact = value !== null && numberMatches(value, part.numeric);
 				// Code decides the final value; the model's award only stands
 				// for a carried-forward error it could quote.
@@ -969,6 +983,14 @@ export function sanitizeAnswers(
 			answer.choice = v.choice as number;
 		}
 		if (typeof v.confidence === "number" && v.confidence >= 0 && v.confidence <= 100) answer.confidence = Math.round(v.confidence);
+		if (v.sketch !== undefined && isAnswerSketch(v.sketch)) {
+			answer.sketch = {
+				mimeType: v.sketch.mimeType,
+				...(v.sketch.data ? { data: v.sketch.data } : {}),
+				thumb: v.sketch.thumb,
+			};
+		}
+		if (typeof v.sketchText === "string" && v.sketchText.trim()) answer.sketchText = v.sketchText.slice(0, 20_000);
 		out[id] = answer;
 	}
 	return out;

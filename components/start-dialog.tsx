@@ -25,7 +25,7 @@ import { cn } from "@/lib/utils";
  * class and notes, with an optional focus (/api/cheatsheets).
  */
 
-export type StartMode = "learn" | "practice" | "review" | "exam" | "sheet";
+export type StartMode = "learn" | "practice" | "study" | "review" | "exam" | "sheet";
 
 /** What a caller can fill in ahead (a course's "Mock exam": its name and files). */
 export interface StartPreset {
@@ -53,7 +53,7 @@ export function StartDialogProvider({ children }: { children: React.ReactNode })
 	const open = useCallback((m: StartMode = "learn", length: number = DEFAULT_SESSION_LENGTH, p?: StartPreset) => {
 		setMinutes(length);
 		setPreset(p);
-		setMode(m);
+		setMode(m === "practice" ? "study" : m);
 	}, []);
 	useEffect(() => {
 		const onOpen = () =>
@@ -203,6 +203,15 @@ function StartDialog({
 				const body = (await res.json().catch(() => ({}))) as { id?: string; error?: string };
 				if (!res.ok || !body.id) throw new Error(body.error ?? "Could not start the cheat sheet.");
 				target = `/sheet/${body.id}`;
+			} else if (mode === "study") {
+				const res = await fetch("/api/study", {
+					method: "POST",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({ scope: text, noteIds: pickedNotes }),
+				});
+				const body = (await res.json().catch(() => ({}))) as { id?: string; error?: string };
+				if (!res.ok || !body.id) throw new Error(body.error ?? "Could not start the study session.");
+				target = `/chat/${body.id}`;
 			} else if (mode === "exam") {
 				const res = await fetch("/api/exams", {
 					method: "POST",
@@ -293,7 +302,7 @@ export interface StartClass {
 
 const MODES: { id: StartMode; label: string; desc: string; icon: React.ReactNode }[] = [
 	{ id: "learn", label: "Learn", desc: "Socrates teaches something new and checks you as it goes.", icon: <BookOpenIcon className="size-4" /> },
-	{ id: "practice", label: "Practice", desc: "Solve problems on what you have covered. No new teaching.", icon: <DumbbellIcon className="size-4" /> },
+	{ id: "study", label: "Study", desc: "Untimed exam-style problems in chat, with diagrams and AI help — no answers until you press Solve.", icon: <DumbbellIcon className="size-4" /> },
 	{ id: "review", label: "Review", desc: "Quick recall on the topics you are starting to forget.", icon: <RotateCcwIcon className="size-4" /> },
 	{ id: "exam", label: "Mock exam", desc: "A timed paper of real exam problems. No hints, marked at the end.", icon: <ClipboardCheckIcon className="size-4" /> },
 	{
@@ -372,8 +381,23 @@ export function StartDialogBody({
 	}, [mode]);
 	const canStart =
 		!busy &&
-		(mode === "review" ? (due ?? 0) > 0 : mode === "exam" || mode === "sheet" ? topic.trim().length > 0 || pickedNotes.length > 0 : topic.trim().length > 0);
-	const verb = mode === "learn" ? "Start learning" : mode === "practice" ? "Start practice" : mode === "exam" ? "Write my exam" : mode === "sheet" ? "Make my cheat sheet" : "Start review";
+		(mode === "review"
+			? (due ?? 0) > 0
+			: mode === "exam" || mode === "sheet" || mode === "study"
+				? topic.trim().length > 0 || pickedNotes.length > 0
+				: topic.trim().length > 0);
+	const verb =
+		mode === "learn"
+			? "Start learning"
+			: mode === "study"
+				? "Start studying"
+				: mode === "practice"
+					? "Start practice"
+					: mode === "exam"
+						? "Write my exam"
+						: mode === "sheet"
+							? "Make my cheat sheet"
+							: "Start review";
 	return (
 		<div
 			role="dialog"
@@ -434,13 +458,15 @@ export function StartDialogBody({
 			) : (
 				<div className="flex flex-col gap-2.5">
 					<label htmlFor="start-topic" className="text-sm font-semibold">
-						{mode === "practice"
-							? "What do you want to practise?"
-							: mode === "exam"
-								? "What does the exam cover?"
-								: mode === "sheet"
-									? "Which exam is it for?"
-									: "What do you want to learn?"}
+						{mode === "study"
+							? "What do you want to study?"
+							: mode === "practice"
+								? "What do you want to practise?"
+								: mode === "exam"
+									? "What does the exam cover?"
+									: mode === "sheet"
+										? "Which exam is it for?"
+										: "What do you want to learn?"}
 					</label>
 					{classes.length > 0 && (
 						<div className="flex flex-wrap items-center gap-2" data-testid="start-classes">
@@ -478,17 +504,19 @@ export function StartDialogBody({
 							}
 						}}
 						placeholder={
-							mode === "practice"
-								? "e.g. entropy change problems"
-								: mode === "exam"
-									? "e.g. Thermodynamics, chapters 2 and 3: first law, enthalpy, calorimetry"
-									: mode === "sheet"
-										? "e.g. Thermodynamics final exam, or pick a class above"
-									: "e.g. the Calvin cycle, or paste a question from your course"
+							mode === "study"
+								? "e.g. Thermodynamics, chapters 2 and 3: first law, enthalpy, calorimetry"
+								: mode === "practice"
+									? "e.g. entropy change problems"
+									: mode === "exam"
+										? "e.g. Thermodynamics, chapters 2 and 3: first law, enthalpy, calorimetry"
+										: mode === "sheet"
+											? "e.g. Thermodynamics final exam, or pick a class above"
+											: "e.g. the Calvin cycle, or paste a question from your course"
 						}
 						className="lh-input resize-none rounded-xl border bg-background px-3.5 py-3 font-prose text-lg outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/40"
 					/>
-					{(mode === "exam" || mode === "sheet") && notes.length > 0 && (
+					{(mode === "exam" || mode === "sheet" || mode === "study") && notes.length > 0 && (
 						<div className="flex flex-wrap items-center gap-2" data-testid="start-exam-notes">
 							<span className="text-sm text-muted-foreground">Write it from your notes (up to {EXAM_MAX_NOTES}):</span>
 							{notes.map((n) => (
@@ -530,7 +558,7 @@ export function StartDialogBody({
 							/>
 						</div>
 					)}
-					{mode !== "exam" && mode !== "sheet" && notes.length > 0 && (
+					{mode !== "exam" && mode !== "sheet" && mode !== "study" && notes.length > 0 && (
 						<div className="flex flex-wrap items-center gap-2" data-testid="start-notes">
 							<span className="text-sm text-muted-foreground">From your notes:</span>
 							{notes.slice(0, 3).map((n) => (
@@ -552,6 +580,12 @@ export function StartDialogBody({
 			{error && (
 				<p role="alert" className="text-sm text-destructive">
 					{error}
+				</p>
+			)}
+
+			{mode === "study" && (
+				<p className="text-sm text-muted-foreground" data-testid="start-study-note">
+					One verified multi-part problem at a time, with diagrams and AI help in chat — no time limit, and no answers until you press Solve.
 				</p>
 			)}
 
@@ -591,7 +625,7 @@ export function StartDialogBody({
 				</p>
 			)}
 
-			{mode !== "review" && mode !== "exam" && mode !== "sheet" && (
+			{mode !== "review" && mode !== "exam" && mode !== "sheet" && mode !== "study" && (
 				<div className="flex flex-wrap items-center gap-3">
 					<span id="start-length-label" className="text-sm font-semibold">
 						How long?
