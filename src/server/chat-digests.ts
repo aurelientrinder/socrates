@@ -22,7 +22,8 @@ import * as path from "node:path";
 import { PATHS } from "../../config.ts";
 import { calibrationAnswers, type CalibrationAnswer } from "../core/calibration.ts";
 import { extractMissClasses, type MissClassEvent } from "../core/diagnostics.ts";
-import { planNodeMessageIds, recallEvents, type RecallEvent } from "../core/retention.ts";
+import { getGraph } from "../core/graph.ts";
+import { planNodeMessageIds, propositionNames, recallEvents, type RecallEvent } from "../core/retention.ts";
 import { studyCalibrationAnswers, studyRecallEvents } from "../core/study.ts";
 import { writeFileAtomic } from "../store/fs-atomic.ts";
 import { stores } from "./stores.ts";
@@ -76,7 +77,11 @@ function readDigestFile(id: string): ChatDigest | null {
 	}
 }
 
-function buildDigest(id: string, src: ChatDigest["src"]): ChatDigest | null {
+function buildDigest(
+	id: string,
+	src: ChatDigest["src"],
+	propositionName?: (id: string) => string | undefined,
+): ChatDigest | null {
 	const record = stores.chatStore.getChat(id);
 	if (!record) return null;
 	const planMessages = planNodeMessageIds(record.messages);
@@ -90,7 +95,7 @@ function buildDigest(id: string, src: ChatDigest["src"]): ChatDigest | null {
 		chatId: id,
 		title: record.title,
 		src,
-		events: [...recallEvents(record), ...studyRecallEvents(record)],
+		events: [...recallEvents(record, propositionName), ...studyRecallEvents(record)],
 		...(Object.keys(planMessages).length > 0 ? { planMessages } : {}),
 		...(misses.length > 0 ? { misses } : {}),
 		calibration: [...calibrationAnswers(record), ...studyCalibrationAnswers(record)],
@@ -107,6 +112,7 @@ export function chatDigests(): ChatDigest[] {
 	const mem = memory();
 	const live = new Set<string>();
 	const out: ChatDigest[] = [];
+	let propName: ((id: string) => string | undefined) | null = null;
 	let files: string[] = [];
 	try {
 		files = fs.readdirSync(PATHS.chats).filter((f) => f.endsWith(".json"));
@@ -130,7 +136,11 @@ export function chatDigests(): ChatDigest[] {
 		if (!fresh(digest)) {
 			digest = readDigestFile(id);
 			if (!fresh(digest)) {
-				const built = buildDigest(id, src);
+				if (!propName) {
+					const names = propositionNames(getGraph(stores.graphStore).nodes);
+					propName = (nodeId) => names.get(nodeId);
+				}
+				const built = buildDigest(id, src, propName);
 				// An unreadable chat (corrupt, or from a newer build) keeps the
 				// digest it had rather than dropping out of every report.
 				if (built) {

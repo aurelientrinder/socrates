@@ -295,7 +295,8 @@ export function recallEvents(
 			const marked = parseTopicKey(r.details.topicId);
 			const at = Date.parse(r.details.markedAt);
 			if (marked && !Number.isNaN(at)) {
-				out.push({ ...base, ...marked, title: marked.topicId, at, grade: r.details.grade, review: true });
+				const title = (marked.kind === "proposition" ? propositionName(marked.topicId) : undefined) ?? marked.topicId;
+				out.push({ ...base, ...marked, title, at, grade: r.details.grade, review: true });
 			}
 			continue;
 		}
@@ -304,7 +305,8 @@ export function recallEvents(
 			const recalled = parseTopicKey(d?.topicId);
 			const at = typeof d?.answeredAt === "string" ? Date.parse(d.answeredAt) : NaN;
 			if (recalled && d?.dontKnow === true && d.dismissed !== true && !Number.isNaN(at)) {
-				out.push({ ...base, ...recalled, title: recalled.topicId, at, grade: GRADE_AGAIN, review: true });
+				const title = (recalled.kind === "proposition" ? propositionName(recalled.topicId) : undefined) ?? recalled.topicId;
+				out.push({ ...base, ...recalled, title, at, grade: GRADE_AGAIN, review: true });
 			}
 			continue;
 		}
@@ -321,7 +323,8 @@ export function recallEvents(
 		};
 		const reviewed = parseTopicKey((r.details as { topicId?: unknown }).topicId);
 		if (reviewed) {
-			out.push({ ...base, ...reviewed, title: reviewed.topicId, at, grade: quizGrade(r.details), review: true, ...confidence });
+			const title = (reviewed.kind === "proposition" ? propositionName(reviewed.topicId) : undefined) ?? reviewed.topicId;
+			out.push({ ...base, ...reviewed, title, at, grade: quizGrade(r.details), review: true, ...confidence });
 			continue;
 		}
 
@@ -596,12 +599,17 @@ export function topicRetention(
 	const final = state!;
 	const latest = sorted.at(-1)!;
 	const home = sorted.filter((e) => !e.review).at(-1) ?? latest;
+	// Prefer a human-readable title if `home` only holds a raw node/topic ID.
+	const humanTitle =
+		home.title && home.title !== home.topicId
+			? home.title
+			: sorted.findLast((e) => e.title && e.title !== e.topicId)?.title ?? home.title;
 	const dueAt = prevAt + intervalDays(final.stability, TARGET_RETENTION, weights) * DAY_MS;
 	const retention = retrievability((now - prevAt) / DAY_MS, final.stability, weights);
 	return {
 		key: latest.topicKey,
 		kind: latest.kind,
-		title: home.title,
+		title: humanTitle,
 		chatId: home.chatId,
 		chatTitle: home.chatTitle,
 		answers: sorted.length,

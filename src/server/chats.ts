@@ -318,16 +318,16 @@ export function recallEventsAcrossSessions(): RecallEvent[] {
 			planMessages.set(d.chatId, d.planMessages);
 		}
 	}
-	const chatEvents = digests.flatMap((d) =>
-		// Practice targets are named by the graph, which can be renamed
-		// after the digest was written.
-		d.events.map((e) => (e.kind === "proposition" && !e.review && names.has(e.topicId) ? { ...e, title: names.get(e.topicId)! } : e)),
-	);
+	const chatEvents = digests.flatMap((d) => d.events);
 	// Graded mock exams test topics too (as reviews: core/exam.ts).
 	const examEvents = examStore.list().flatMap(examRecallEvents);
 	// Resolve plan:* checks (and reviews of them) onto canonical graph
 	// propositions whenever provenance overlaps; keep unextracted ones as plan:*.
-	const resolved = resolvePlanToPropositions([...chatEvents, ...examEvents], planMessages, nodes);
+	const resolved = resolvePlanToPropositions([...chatEvents, ...examEvents], planMessages, nodes).map((e) =>
+		// Propositions are always named by the canonical graph (including review,
+		// free-recall, exam, and study events), without moving their home session.
+		e.kind === "proposition" && names.has(e.topicId) ? { ...e, title: names.get(e.topicId)! } : e,
+	);
 	// Flashcards from notes feed the same memory fold: linked cards update
 	// their prop:<nodeId>, unlinked cards stay card:<noteId>:<cardId>.
 	const cardEvents = flashcardRecallEvents(flashcardStore.list(), names);

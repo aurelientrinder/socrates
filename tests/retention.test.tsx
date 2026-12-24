@@ -185,6 +185,33 @@ describe("recallEvents", () => {
 		assert.equal(parseTopicKey("prop:n_x")?.kind, "proposition");
 		assert.equal(parseTopicKey("nonsense"), null);
 	});
+
+	it("resolves proposition names on review answers when provided", () => {
+		const record = {
+			id: "rev",
+			title: "Review",
+			messages: [
+				{
+					role: "toolResult",
+					toolCallId: "q1",
+					toolName: "review",
+					details: {
+						kind: "quiz",
+						topicId: "prop:n_abc123",
+						correct: false,
+						confidence: 90,
+						dontKnow: false,
+						dismissed: false,
+						answeredAt: new Date(T0).toISOString(),
+					},
+				} as never,
+			],
+		};
+		const [e] = recallEvents(record, (id) => (id === "n_abc123" ? "Support polygon" : undefined));
+		assert.equal(e!.topicKey, "prop:n_abc123");
+		assert.equal(e!.title, "Support polygon");
+		assert.equal(e!.review, true);
+	});
 });
 
 describe("topicRetention", () => {
@@ -213,6 +240,18 @@ describe("topicRetention", () => {
 		assert.equal(t.title, "Node");
 		assert.equal(t.chatId, "c");
 		assert.equal(t.reviews, 2);
+	});
+
+	it("falls back to a human-readable title when home only holds the raw topicId", () => {
+		const t = topicRetention(
+			[
+				event(T0, GRADE_AGAIN, { topicKey: "prop:n_abc", topicId: "n_abc", title: "n_abc", chatId: "c1", chatTitle: "Home" }),
+				event(T0 + 2 * DAY, GRADE_GOOD, { topicKey: "prop:n_abc", topicId: "n_abc", title: "Support polygon", chatId: "rev", chatTitle: "Review", review: true }),
+			],
+			T0 + 2 * DAY,
+		);
+		assert.equal(t.title, "Support polygon");
+		assert.equal(t.chatId, "c1");
 	});
 });
 
