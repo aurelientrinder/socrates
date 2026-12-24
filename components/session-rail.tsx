@@ -88,11 +88,6 @@ export function PlanRail({
 			data-testid="plan-rail"
 			className="hidden w-[270px] shrink-0 flex-col overflow-y-auto border-l border-border bg-background min-[1200px]:flex"
 		>
-			{/* The window-controls band (sidebar refine, 2026-11-03): the same
-			    height and bottom line as the session's top bar, and a drag
-			    surface, so the native minimise/maximise/close buttons sit on
-			    their own strip instead of over the Plan heading. */}
-			<div aria-hidden="true" className="lh-drag h-15 shrink-0 border-b border-border" />
 			<div className="flex flex-col gap-3 px-3.5 pt-4 pb-5">
 			<div className="flex items-baseline justify-between gap-2">
 				<h2 id="plan-rail-heading" className="text-[14.5px] font-bold">

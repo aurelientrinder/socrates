@@ -38,7 +38,7 @@ export function PageFrame({
  *  desktop app (its buttons and links carve themselves out). */
 export function PageHead({ title, actions }: { title: string; actions?: React.ReactNode }) {
 	return (
-		<header className="lh-drag flex flex-wrap items-center gap-3">
+		<header className="flex flex-wrap items-center gap-3">
 			<SidebarToggle />
 			<h1 className="lh-page-title min-w-0 flex-1 text-[34px] leading-tight">{title}</h1>
 			{actions && <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}

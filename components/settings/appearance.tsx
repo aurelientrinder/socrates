@@ -10,9 +10,9 @@
  * typeface set ride the same commit as two attributes on <html>: the
  * "dark" class (light is the default palette in globals.css) and
  * data-typeface. "system" mode follows prefers-color-scheme live. The
- * resolved theme is also written where the pre-paint script in
- * app/layout.tsx reads it (localStorage + the desktop shell), so the next
- * load opens in the right theme without a flash.
+ * resolved theme is also written to localStorage where the pre-paint
+ * script in app/layout.tsx reads it, so the next load opens in the right
+ * theme without a flash.
  *
  * The provider is mounted at the ROOT LAYOUT level (like ActivityProvider):
  * every page picks appearance up on load. The settings page writes a
@@ -179,13 +179,6 @@ function useSystemMode(): ThemeMode {
 /** The pre-paint copy's storage key (read by app/layout.tsx's script). */
 const BOOT_STORAGE_KEY = "lh.appearance.boot";
 
-/** A computed color variable as #rrggbb, or null when it isn't one (the
- *  desktop shell's native surfaces take hex only). */
-function hexVar(name: string): string | null {
-	const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-	return /^#[0-9a-f]{6}$/i.test(v) ? v : null;
-}
-
 interface AppearanceContextValue {
 	/** Resolved appearance; factory until the record arrives. */
 	appearance: ReturnType<typeof resolveAppearance>;
@@ -251,19 +244,13 @@ export function AppearanceProvider({ children }: { children: React.ReactNode }) 
 				appliedNamesRef.current.add(name);
 			}
 		}
-		// Hand the next load its theme: this browser's copy, and the
-		// desktop shell's (which also recolors the native window and the
-		// Windows caption buttons live).
+		// Hand the next load its theme via localStorage.
 		const boot = { mode: resolved.mode, typeface: resolved.typeface };
 		try {
 			localStorage.setItem(BOOT_STORAGE_KEY, JSON.stringify(boot));
 		} catch {
 			/* storage blocked: the next load just starts from the factory */
 		}
-		const shell = (window as unknown as { lh?: { setTheme?: (t: unknown) => void } }).lh;
-		const background = hexVar("--background");
-		const symbol = hexVar("--foreground");
-		if (shell?.setTheme && background && symbol) shell.setTheme({ ...boot, background, symbol });
 	}, [loaded, key, vars, effectiveMode, resolved.mode, resolved.typeface]);
 
 	// One fetch per app load: the record (sanitized server-side) carries the

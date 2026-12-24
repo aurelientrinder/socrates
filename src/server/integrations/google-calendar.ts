@@ -1,21 +1,17 @@
 /**
  * GOOGLE CALENDAR — sign-in and event reads/writes for the daily briefing.
  *
- * Sign-in is the installed-app OAuth flow Google documents for desktop
- * clients: authorization code + PKCE (S256) with a loopback redirect on a
- * one-shot 127.0.0.1 listener. It
- * deliberately does NOT redirect into the app's own /api surface: that
- * surface requires the per-launch desktop capability header, which a
- * browser redirect never carries.
+ * Sign-in uses the Web application OAuth 2.0 flow with authorization code +
+ * PKCE (S256) redirecting back to `/api/integrations/google/callback` on the
+ * app's own public origin (derived from `APP_URL` or proxy forwarded headers).
  *
- * The OAuth client is the learner's own (a "Desktop app" client in their
- * Google Cloud project): its ID and secret live in auth.json via the keys
- * catalog (GOOGLE_OAUTH_CLIENT_ID / _SECRET). Google requires the secret
- * for desktop clients even with PKCE; it is not treated as confidential by
- * Google, but it is never committed or sent anywhere but Google's token
- * endpoint. The refresh token lives in its own 0600 file beside auth.json
- * (not in auth.json, which would reflect it into process.env); access
- * tokens stay in memory only.
+ * The OAuth client is the learner's own (a "Web application" client in their
+ * Google Cloud project with `/api/integrations/google/callback` registered as
+ * an authorized redirect URI): its ID and secret live in auth.json via the
+ * keys catalog (GOOGLE_OAUTH_CLIENT_ID / _SECRET). They are never committed
+ * or sent anywhere but Google's token endpoint. The refresh token lives in its
+ * own 0600 file beside auth.json (not in auth.json, which would reflect it
+ * into process.env); access tokens stay in memory only.
  *
  * Scopes: read the calendar list, READ events on any calendar (the learner's
  * classes live on their own), and write only to a "Socrates" calendar the
@@ -24,9 +20,8 @@
  * the same calendar. openid email shows who is signed in.
  */
 
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import fs from "node:fs";
-import http from "node:http";
 import path from "node:path";
 import { AUTH_FILE, PATHS } from "../../../config.ts";
 import { renameWithRetry, writeFileAtomic } from "../../store/fs-atomic.ts";
@@ -47,7 +42,7 @@ export const GOOGLE_SCOPES = [
 /** The scope that lets the app create and write its own calendar. */
 const WRITE_SCOPE = "https://www.googleapis.com/auth/calendar.app.created";
 const OWN_CALENDAR_NAME = "Socrates";
-const CALLBACK_PATH = "/oauth2/callback";
+export const GOOGLE_CALLBACK_PATH = "/api/integrations/google/callback";
 const SIGN_IN_TIMEOUT_MS = 5 * 60 * 1000;
 const FETCH_TIMEOUT_MS = 15_000;
 
@@ -104,8 +99,18 @@ function deleteCredentials(): void {
 
 // ─── Process state (globalThis: survives HMR re-imports) ────────────────────
 
+interface PendingSignIn {
+	state: string;
+	verifier: string;
+	redirectUri: string;
+	clientId: string;
+	clientSecret: string;
+	timer: ReturnType<typeof setTimeout>;
+	close: () => void;
+}
+
 interface GoogleState {
-	pending: { close: () => void } | null;
+	pending: PendingSignIn | null;
 	error?: string;
 	access?: { token: string; expiresAt: number };
 }
@@ -164,12 +169,49 @@ async function postForm(url: string, form: Record<string, string>): Promise<{ st
 	return { status: res.status, body };
 }
 
+function safeEqual(a: string, b: string): boolean {
+	const bufA = Buffer.from(a, "utf-8");
+	const bufB = Buffer.from(b, "utf-8");
+	return bufA.length === bufB.length && timingSafeEqual(bufA, bufB);
+}
+
 /**
- * Start a sign-in: opens a one-shot loopback listener and returns the
- * Google consent URL for the shell to open in the real browser. The
- * listener closes after one valid callback, a cancel, or five minutes.
+ * Determine the public origin for building OAuth redirect URIs behind a
+ * reverse proxy (e.g., Railway) or locally.
  */
-export async function startGoogleSignIn(): Promise<{ ok: true; authUrl: string } | { ok: false; error: string }> {
+export function resolvePublicOrigin(req: Request, env: Record<string, string | undefined> = process.env): string {
+	const configured = env.APP_URL?.trim();
+	if (configured) {
+		try {
+			const parsed = new URL(configured);
+			if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+				return parsed.origin;
+			}
+		} catch {
+			// Fall through to headers / req.url
+		}
+	}
+	const rawProto = req.headers.get("x-forwarded-proto")?.split(",")[0]?.trim().toLowerCase();
+	const proto = rawProto === "https" || rawProto === "http" ? rawProto : "http";
+	const rawHost = (req.headers.get("x-forwarded-host") ?? req.headers.get("host"))?.split(",")[0]?.trim();
+	if (rawHost) {
+		try {
+			return new URL(`${proto}://${rawHost}`).origin;
+		} catch {
+			// Fall through to req.url
+		}
+	}
+	return new URL(req.url).origin;
+}
+
+/**
+ * Start a sign-in: generates PKCE + state bound to the web callback URL
+ * on `origin` and returns the Google consent URL. The pending sign-in is
+ * single-use and expires after five minutes or on cancel.
+ */
+export async function startGoogleSignIn(
+	origin: string = process.env.APP_URL ?? "http://127.0.0.1:3000",
+): Promise<{ ok: true; authUrl: string } | { ok: false; error: string }> {
 	const c = client();
 	if (!c) return { ok: false, error: "Add your Google OAuth client ID and secret in Settings → Keys first." };
 	const s = state();
@@ -179,85 +221,29 @@ export async function startGoogleSignIn(): Promise<{ ok: true; authUrl: string }
 	const verifier = base64url(randomBytes(48));
 	const challenge = base64url(createHash("sha256").update(verifier).digest());
 	const expectedState = base64url(randomBytes(24));
-	const server = http.createServer();
-	await new Promise<void>((resolve, reject) => {
-		server.once("error", reject);
-		server.listen(0, "127.0.0.1", () => resolve());
-	});
-	const port = (server.address() as { port: number }).port;
-	const redirectUri = `http://127.0.0.1:${port}${CALLBACK_PATH}`;
-	let consumed = false;
-	const timer = setTimeout(() => {
-		if (!consumed) s.error = "Sign-in timed out. Try again.";
-		close();
-	}, SIGN_IN_TIMEOUT_MS);
-	function close() {
-		clearTimeout(timer);
-		server.close();
-		server.closeAllConnections();
-		if (s.pending === handle) s.pending = null;
-	}
-	const handle = { close };
-	s.pending = handle;
+	const redirectUri = `${origin.replace(/\/+$/, "")}${GOOGLE_CALLBACK_PATH}`;
 
-	server.on("request", (req, res) => {
-		res.setHeader("Cache-Control", "no-store");
-		res.setHeader("Content-Security-Policy", "default-src 'none'");
-		res.setHeader("Referrer-Policy", "no-referrer");
-		let url: URL;
-		try {
-			url = new URL(req.url || "/", redirectUri);
-		} catch {
-			res.writeHead(400).end();
-			return;
+	const timer = setTimeout(() => {
+		if (s.pending === handle) {
+			s.error = "Sign-in timed out. Try again.";
+			handle.close();
 		}
-		if (req.method !== "GET" || url.pathname !== CALLBACK_PATH || req.headers.host !== `127.0.0.1:${port}` || consumed) {
-			res.writeHead(404).end();
-			return;
-		}
-		const params = url.searchParams;
-		if (["state", "code", "error"].some((k) => params.getAll(k).length > 1) || params.get("state") !== expectedState) {
-			res.writeHead(400, { "Content-Type": "text/plain; charset=utf-8" }).end("Sign-in could not be verified.");
-			return;
-		}
-		consumed = true;
-		res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8" }).end(
-			"Socrates: you can close this tab and go back to the app.",
-		);
-		close();
-		const code = params.get("code");
-		if (params.has("error") || !code) {
-			s.error = params.get("error") === "access_denied" ? "Sign-in was cancelled." : "Google refused the sign-in.";
-			return;
-		}
-		void (async () => {
-			try {
-				const { status, body } = await postForm(TOKEN_ENDPOINT, {
-					grant_type: "authorization_code",
-					code,
-					code_verifier: verifier,
-					redirect_uri: redirectUri,
-					client_id: c.id,
-					client_secret: c.secret,
-				});
-				const refreshToken = body.refresh_token;
-				if (status !== 200 || typeof refreshToken !== "string" || typeof body.access_token !== "string") {
-					s.error = `Google did not complete the sign-in (${typeof body.error === "string" ? body.error : status}).`;
-					return;
-				}
-				writeCredentials({
-					refreshToken,
-					email: emailFromIdToken(body.id_token),
-					scope: typeof body.scope === "string" ? body.scope : undefined,
-					connectedAt: new Date().toISOString(),
-				});
-				const expiresIn = typeof body.expires_in === "number" ? body.expires_in : 3600;
-				s.access = { token: body.access_token, expiresAt: Date.now() + (expiresIn - 60) * 1000 };
-			} catch {
-				s.error = "Could not reach Google to finish the sign-in.";
-			}
-		})();
-	});
+	}, SIGN_IN_TIMEOUT_MS);
+	timer.unref?.();
+
+	const handle: PendingSignIn = {
+		state: expectedState,
+		verifier,
+		redirectUri,
+		clientId: c.id,
+		clientSecret: c.secret,
+		timer,
+		close() {
+			clearTimeout(timer);
+			if (s.pending === handle) s.pending = null;
+		},
+	};
+	s.pending = handle;
 
 	const authUrl = new URL(AUTH_ENDPOINT);
 	authUrl.search = new URLSearchParams({
@@ -273,6 +259,65 @@ export async function startGoogleSignIn(): Promise<{ ok: true; authUrl: string }
 		prompt: "consent",
 	}).toString();
 	return { ok: true, authUrl: authUrl.toString() };
+}
+
+/**
+ * Complete a web OAuth callback: verifies state (constant-time, single-use),
+ * exchanges the authorization code with PKCE for tokens, and stores the
+ * refresh token in CREDENTIALS_FILE.
+ */
+export async function completeGoogleSignIn(
+	params: URLSearchParams,
+): Promise<{ ok: true; email?: string } | { ok: false; status: number; message: string }> {
+	if (["state", "code", "error"].some((k) => params.getAll(k).length > 1)) {
+		return { ok: false, status: 400, message: "Sign-in could not be verified." };
+	}
+	const s = state();
+	const pending = s.pending;
+	const receivedState = params.get("state");
+	if (!pending || !receivedState || !safeEqual(receivedState, pending.state)) {
+		return { ok: false, status: 400, message: "Sign-in could not be verified or has expired. Try again from Settings." };
+	}
+	pending.close();
+
+	const code = params.get("code");
+	if (params.has("error") || !code) {
+		const message = params.get("error") === "access_denied" ? "Sign-in was cancelled." : "Google refused the sign-in.";
+		s.error = message;
+		return { ok: false, status: 200, message };
+	}
+
+	try {
+		const { status, body } = await postForm(TOKEN_ENDPOINT, {
+			grant_type: "authorization_code",
+			code,
+			code_verifier: pending.verifier,
+			redirect_uri: pending.redirectUri,
+			client_id: pending.clientId,
+			client_secret: pending.clientSecret,
+		});
+		const refreshToken = body.refresh_token;
+		if (status !== 200 || typeof refreshToken !== "string" || typeof body.access_token !== "string") {
+			const message = `Google did not complete the sign-in (${typeof body.error === "string" ? body.error : status}).`;
+			s.error = message;
+			return { ok: false, status: 502, message };
+		}
+		const email = emailFromIdToken(body.id_token);
+		writeCredentials({
+			refreshToken,
+			email,
+			scope: typeof body.scope === "string" ? body.scope : undefined,
+			connectedAt: new Date().toISOString(),
+		});
+		const expiresIn = typeof body.expires_in === "number" ? body.expires_in : 3600;
+		s.access = { token: body.access_token, expiresAt: Date.now() + (expiresIn - 60) * 1000 };
+		s.error = undefined;
+		return { ok: true, ...(email ? { email } : {}) };
+	} catch {
+		const message = "Could not reach Google to finish the sign-in.";
+		s.error = message;
+		return { ok: false, status: 502, message };
+	}
 }
 
 export function cancelGoogleSignIn(): void {

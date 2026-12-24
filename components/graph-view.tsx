@@ -1584,7 +1584,7 @@ export function GraphView({
 
 
 			{classes.length > 0 && (
-				<div className="lh-no-drag absolute left-3 top-3 z-10 flex max-w-[calc(100%-26rem)] flex-col gap-1.5" data-testid="map-class-lens">
+				<div className="absolute left-3 top-3 z-10 flex max-w-[calc(100%-26rem)] flex-col gap-1.5" data-testid="map-class-lens">
 					{activeClass && classShown && (
 						<p className="rounded-lg bg-card/90 px-2.5 py-1 text-xs text-muted-foreground shadow-sm ring-1 ring-border backdrop-blur">
 							{activeClass.label} and what it connects to · {classShown.own.size} of its own, {classShown.shown.size - classShown.own.size} from elsewhere
@@ -1642,7 +1642,7 @@ export function GraphView({
 			    against the full-bleed parent) — the row NEVER wraps (owner
 			    rejected the two-row fold); in narrow windows the search is
 			    the flexible element and shrinks instead. */}
-			<div className="lh-no-drag lh-wco-floating absolute right-2 top-2 z-10 flex max-w-[calc(100%-5.5rem)] flex-col items-end gap-2">
+			<div className="absolute right-2 top-2 z-10 flex max-w-[calc(100%-5.5rem)] flex-col items-end gap-2">
 			{/* z-20 (2026-09-20): the row paints above the cost number below
 			    it — without this, the later-in-DOM cost control layered over
 			    the settings/coverage dropdowns (owner report), still hoverable
@@ -1697,7 +1697,7 @@ export function GraphView({
 					// lh-no-drag: the card is placed anywhere on the canvas —
 					// when it lands in the top strip it must stay interactive
 					// over home.tsx's drag surface (2026-09-17).
-					className="lh-no-drag absolute z-10 w-80 max-w-[calc(100%-1rem)] rounded-xl border bg-card p-4 text-left shadow-lg"
+					className="absolute z-10 w-80 max-w-[calc(100%-1rem)] rounded-xl border bg-card p-4 text-left shadow-lg"
 				>
 					<div className="text-sm font-medium leading-snug">{selected.node.name}</div>
 					<div className="mt-1 text-xs leading-relaxed text-muted-foreground">{selected.node.statement}</div>

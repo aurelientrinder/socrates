@@ -5,7 +5,6 @@ import { ArrowDownIcon, CheckIcon, ChevronRightIcon, XIcon } from "lucide-react"
 import { Button } from "@/components/ui/button";
 import { finishDictation, isDictationActive, joinDictation, useDictationTarget } from "@/components/dictation";
 import { useEnterSubmits } from "@/components/enter-submits";
-import { RemarkableCapture } from "@/components/remarkable-capture";
 import { MessageResponse } from "@/components/ai-elements/message";
 import { DiagramFigure } from "@/components/diagram-figure";
 import { cn } from "@/lib/utils";
@@ -440,8 +439,8 @@ function QuestionDockForm({
 		dictationClaim,
 	);
 
-	// The learner's handwritten page (components/remarkable-capture.tsx): a
-	// picture the tutor reads, part of their thinking for this question.
+	// The learner's handwritten page (if attached): a picture the tutor reads,
+	// part of their thinking for this question.
 	const [sketch, setSketch] = useState<AnswerSketch | null>(null);
 
 	const toggle = (idx: number) => setSel(toggleOption(selectMode, sel, idx));
@@ -1101,9 +1100,6 @@ function QuestionDockForm({
 					    in), then Submit. The chord lives on Submit's tooltip. */}
 					<div className="flex items-center gap-1 pr-1.5 pb-1.5">
 						<div className="min-w-0 flex-1 [&_[data-testid=stats-bar]]:pb-0">{tools}</div>
-						{/* Desktop app only: write on the reMarkable (Screen Share),
-						    read into the field above, editable before Submit. */}
-						<RemarkableCapture disabled={compactionRunning} onSketch={setSketch} />
 						<Button
 							type="submit"
 							disabled={!canSubmit || compactionRunning}

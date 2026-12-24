@@ -1,4 +1,4 @@
-import { cancelGoogleSignIn, disconnectGoogle, googleCalendarStatus, startGoogleSignIn } from "@/src/server";
+import { cancelGoogleSignIn, disconnectGoogle, googleCalendarStatus, resolvePublicOrigin, startGoogleSignIn } from "@/src/server";
 
 export const dynamic = "force-dynamic";
 
@@ -6,12 +6,13 @@ export async function GET() {
 	return Response.json(googleCalendarStatus());
 }
 
-/** { action: "connect" } → { authUrl } for the real browser; "cancel" | "disconnect". */
+/** { action: "connect" } → { authUrl } for the browser; "cancel" | "disconnect". */
 export async function POST(req: Request) {
 	const body = (await req.json().catch(() => ({}))) as { action?: unknown };
 	switch (body.action) {
 		case "connect": {
-			const started = await startGoogleSignIn();
+			const origin = resolvePublicOrigin(req);
+			const started = await startGoogleSignIn(origin);
 			return started.ok
 				? Response.json({ authUrl: started.authUrl, status: googleCalendarStatus() })
 				: Response.json({ error: started.error }, { status: 400 });

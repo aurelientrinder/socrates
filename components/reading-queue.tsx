@@ -8,8 +8,7 @@ import { cn } from "@/lib/utils";
 interface QueueItem {
 	id: string;
 	name: string;
-	source: "import" | "folder";
-	folder?: string;
+	source: "import";
 	status: "waiting" | "reading" | "mapping" | "done" | "failed";
 	step?: string;
 	error?: string;
@@ -17,9 +16,8 @@ interface QueueItem {
 
 /**
  * THE READING QUEUE (2026-11-01): every file the AI is reading (scanned or
- * handwritten pages) or adding to the map, imported by hand or arriving
- * from the watched folder. Shown only while there is something to show;
- * polls fast while work runs and slowly otherwise.
+ * handwritten pages) or adding to the map. Shown only while there is
+ * something to show; polls fast while work runs and slowly otherwise.
  */
 export function ReadingQueue() {
 	const [items, setItems] = useState<QueueItem[]>([]);
@@ -68,7 +66,6 @@ export function ReadingQueue() {
 							<span className="block truncate">{item.name}</span>
 							{item.status === "failed" && item.error && <span className="block truncate text-xs text-destructive" title={item.error}>{item.error}</span>}
 						</span>
-						{item.folder && <span className="hidden shrink-0 rounded-full bg-accent/70 px-2 py-0.5 text-xs text-muted-foreground sm:block">{item.folder}</span>}
 						<span className={cn("shrink-0 text-xs", item.status === "failed" ? "text-destructive" : "text-muted-foreground")}>{label(item)}</span>
 					</li>
 				))}

@@ -1,45 +1,13 @@
 /**
- * Live reMarkable capture (2026-11-08): window choice, the data-URL →
- * PNG bridge, and the one-page handwriting read against a STUB fetch
- * (never the network).
+ * Handwritten answer sketches: one-page handwriting read against a STUB fetch
+ * (never the network), AnswerSketch validation, and answerForModel routing.
  */
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { buildAnswer, compactAnswerForModel, isAnswerSketch, looksLikeRemarkable, newAnswerResult, parseChatInput, pickCaptureWindow, sortCaptureWindows, type AnswerSketch, type QuestionData } from "../src/core/index.ts";
+import { buildAnswer, compactAnswerForModel, isAnswerSketch, newAnswerResult, parseChatInput, type AnswerSketch, type QuestionData } from "../src/core/index.ts";
 import { readSketch, sketchPrompt } from "../src/server/handwriting.ts";
 import { answerForModel } from "../src/server/sketch.ts";
-
-const win = (id: string, name: string) => ({ id, name });
-
-describe("pickCaptureWindow", () => {
-	it("pre-selects the only reMarkable-looking window", () => {
-		const w = [win("1", "Chrome"), win("2", "reMarkable"), win("3", "Notepad")];
-		assert.equal(pickCaptureWindow(w, null)?.id, "2");
-	});
-
-	it("prefers the remembered title, even when several look like reMarkable", () => {
-		const w = [win("1", "reMarkable"), win("2", "reMarkable Screen Share — Paper Pure")];
-		assert.equal(pickCaptureWindow(w, "reMarkable Screen Share — Paper Pure")?.id, "2");
-	});
-
-	it("asks the learner when it cannot tell", () => {
-		assert.equal(pickCaptureWindow([win("1", "reMarkable"), win("2", "reMarkable 2")], null), null);
-		assert.equal(pickCaptureWindow([win("1", "Chrome")], null), null);
-		assert.equal(pickCaptureWindow([win("1", "Chrome")], "gone"), null);
-	});
-
-	it("never offers Socrates' own window", () => {
-		assert.equal(pickCaptureWindow([win("1", "Socrates")], "Socrates"), null);
-	});
-});
-
-describe("sortCaptureWindows / looksLikeRemarkable", () => {
-	it("lists reMarkable windows first", () => {
-		assert.ok(looksLikeRemarkable("REMARKABLE"));
-		assert.deepEqual(sortCaptureWindows([win("1", "Zed"), win("2", "reMarkable"), win("3", "Atom")]).map((w) => w.id), ["2", "3", "1"]);
-	});
-});
 
 describe("readSketch", () => {
 	const answer = (text: string): typeof fetch =>
@@ -64,15 +32,6 @@ describe("readSketch", () => {
 
 	it("the prompt asks for exactly one page", () => {
 		assert.match(sketchPrompt(), /one page/);
-	});
-});
-
-describe("the question card carries the button", () => {
-	it("mounts RemarkableCapture in the answer box's bottom row", async () => {
-		// v0.15.0 shipped with the import and handler but without this line.
-		const { readFileSync } = await import("node:fs");
-		const source = readFileSync(new URL("../components/question-dock.tsx", import.meta.url), "utf8");
-		assert.match(source, /<RemarkableCapture\b[^>]*onSketch=\{setSketch\}/);
 	});
 });
 

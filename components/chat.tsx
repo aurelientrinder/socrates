@@ -1721,7 +1721,7 @@ export function Chat({
 								spellCheck={false}
 								aria-label="Session title"
 								title="Rename this session"
-								className="lh-no-drag min-w-[8ch] max-w-[70%] shrink-0 bg-transparent rounded-md px-1.5 py-1 font-ui text-[15px] font-medium caret-current outline-none [field-sizing:content]"
+								className="min-w-[8ch] max-w-[70%] shrink-0 bg-transparent rounded-md px-1.5 py-1 font-ui text-[15px] font-medium caret-current outline-none [field-sizing:content]"
 							/>
 							{/* flex-1 spacer during rename too, so the chips stay at
 							    the right edge; clicks here commit via the header
@@ -1744,7 +1744,7 @@ export function Chat({
 								setRenaming(true);
 							}}
 							title={titleText}
-							className="lh-no-drag min-w-4 shrink cursor-text truncate rounded-md px-1.5 py-1 text-left font-ui text-base font-bold transition-colors hover:bg-accent"
+							className="min-w-4 shrink cursor-text truncate rounded-md px-1.5 py-1 text-left font-ui text-base font-bold transition-colors hover:bg-accent"
 						>
 							{sessionDisplay({ title: titleText, kind }).name}
 							</button>
@@ -1818,7 +1818,7 @@ export function Chat({
 								blurAfterPointerClick(e);
 								setSourceOpen((v) => !v);
 							}}
-							className={`lh-no-drag flex h-7.5 shrink-0 cursor-pointer items-center gap-1.75 rounded-lg px-2.75 text-[13.5px] font-semibold transition-colors ${
+							className={`flex h-7.5 shrink-0 cursor-pointer items-center gap-1.75 rounded-lg px-2.75 text-[13.5px] font-semibold transition-colors ${
 								sourceOpen
 									? "bg-accent text-foreground"
 									: "text-foreground/82 hover:bg-ink-soft hover:text-foreground"
@@ -1837,7 +1837,7 @@ export function Chat({
 								blurAfterPointerClick(e);
 								setPlanOpen(true);
 							}}
-							className="lh-no-drag flex h-7.5 shrink-0 cursor-pointer items-center gap-1.75 rounded-lg px-2.75 text-[13.5px] font-semibold text-foreground/82 transition-colors hover:bg-ink-soft hover:text-foreground"
+							className="flex h-7.5 shrink-0 cursor-pointer items-center gap-1.75 rounded-lg px-2.75 text-[13.5px] font-semibold text-foreground/82 transition-colors hover:bg-ink-soft hover:text-foreground"
 						>
 							<WaypointsIcon className="size-3.5 text-muted-foreground" aria-hidden />
 							Plan

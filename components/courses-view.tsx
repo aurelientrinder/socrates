@@ -6,7 +6,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { CalendarIcon, CheckIcon, FileTextIcon, PlusIcon, XIcon } from "lucide-react";
 import { colorsFor, courseNotesLine, folderNoteName, isNotesFile, type CourseSuggestion } from "@/src/core";
-import { FolderBar, FolderInbox, UnlinkedFolderCard, useNotesFolder, type FolderAct, type FolderView } from "@/components/notes-folder";
 import { MoreMenu } from "@/components/more-menu";
 import { MAX_NOTE_BYTES, NOTES_ACCEPT, NotesImportErrors, postNotesImport } from "@/components/notes-import.tsx";
 import { startDraftSession } from "@/components/new-session";
@@ -85,9 +84,8 @@ const NOTES_SHOWN = 6;
 
 /**
  * CLASSES (Library, redesign 2026-11-01): one card per class, the hub for
- * everything of that class: its next class in the calendar, the files its
- * watched folder is bringing in (components/notes-folder.tsx), its notes,
- * and what to do with them (study, mock exam). Notes also come in by
+ * everything of that class: its next class in the calendar, its notes,
+ * and what to do with them (study, mock exam). Notes come in by
  * dropping a folder on a card, picking files, or from notes already saved.
  * The calendar suggests the classes not made yet (plain rules over the
  * event titles; you confirm, rename or dismiss each).
@@ -97,7 +95,6 @@ export function CoursesView() {
 	const [error, setError] = useState<string | null>(null);
 	const [creating, setCreating] = useState(false);
 	const [name, setName] = useState("");
-	const nf = useNotesFolder();
 
 	const load = useCallback(async () => {
 		try {
@@ -133,7 +130,6 @@ export function CoursesView() {
 	const courses = data?.courses ?? [];
 	const suggestions = data?.suggestions ?? [];
 	const colors = useMemo(() => colorsFor(courses.map((c) => c.key)), [courses]);
-	const unlinked = nf.unlinked(new Set(courses.map((c) => c.key)));
 
 	return (
 		<section data-testid="courses-view" aria-labelledby="courses-heading" className="flex flex-col gap-4">
@@ -143,7 +139,7 @@ export function CoursesView() {
 						<span id="courses-heading">Classes</span>
 						<span className="text-sm font-normal text-muted-foreground">{data === null ? "" : courses.length || "none yet"}</span>
 					</SectionHeading>
-					<p className="mt-1 text-sm text-muted-foreground">Each class gathers its notes, its folder and its sessions. The study plan uses them before each class.</p>
+					<p className="mt-1 text-sm text-muted-foreground">Each class gathers its notes and its sessions. Upload files or a folder directly to any class.</p>
 				</div>
 				<Button size="sm" variant="outline" data-testid="course-new" onClick={() => setCreating((v) => !v)}>
 					<PlusIcon className="size-3.5" />
@@ -173,8 +169,6 @@ export function CoursesView() {
 				</p>
 			)}
 
-			<FolderBar nf={nf} />
-
 			{suggestions.length > 0 && (
 				<div data-testid="course-suggestions" className="flex flex-col rounded-2xl border border-border/70 bg-surface px-5 py-3">
 					<div className="flex items-center gap-2 pb-1">
@@ -190,28 +184,23 @@ export function CoursesView() {
 				</div>
 			)}
 
-			{data !== null && courses.length === 0 && unlinked.length === 0 && suggestions.length === 0 && (
+			{data !== null && courses.length === 0 && suggestions.length === 0 && (
 				<p className="rounded-2xl border border-dashed px-5 py-6 text-center text-sm text-muted-foreground">
-					No classes yet. Make one, or watch your notes folder and each subfolder becomes a class.
+					No classes yet. Make one, then upload files or a folder of notes to it.
 				</p>
 			)}
 
-			{(courses.length > 0 || unlinked.length > 0) && (
+			{courses.length > 0 && (
 				<ul className="flex flex-col gap-3">
 					{courses.map((c) => (
 						<CourseCard
 							key={c.key}
 							course={c}
 							color={colors.get(c.key) ?? 0}
-							folder={nf.folderFor(c.key)}
-							act={nf.act}
 							others={courses.filter((o) => o.key !== c.key)}
 							onChanged={load}
 							run={run}
 						/>
-					))}
-					{unlinked.map((f) => (
-						<UnlinkedFolderCard key={f.name} folder={f} act={nf.act} />
 					))}
 				</ul>
 			)}
@@ -244,16 +233,12 @@ function SuggestionRow({ s, onAdd, onDismiss }: { s: CourseSuggestion; onAdd: (l
 function CourseCard({
 	course,
 	color,
-	folder,
-	act,
 	others,
 	onChanged,
 	run,
 }: {
 	course: CourseData;
 	color: number;
-	folder: FolderView | null;
-	act: FolderAct;
 	others: CourseData[];
 	onChanged: () => Promise<void>;
 	run: (job: () => Promise<CoursesPayload>) => Promise<void>;
@@ -358,12 +343,7 @@ function CourseCard({
 		void run(() => api(`/api/courses/${encodeURIComponent(course.key)}`, "DELETE"));
 	};
 
-	const openNote = async (id: string) => {
-		if (window.lh?.openNote) {
-			const result = await window.lh.openNote(id);
-			if (!result.ok) setErrors([result.error ?? "Couldn't open the file."]);
-			return;
-		}
+	const openNote = (id: string) => {
 		window.open(`/api/notes/${id}/file`, "_blank", "noopener");
 	};
 
@@ -516,12 +496,6 @@ function CourseCard({
 					<Button size="xs" variant="ghost" onClick={() => setMerging(false)}>
 						Cancel
 					</Button>
-				</div>
-			)}
-
-			{folder && (
-				<div className="border-t border-border/60 pb-1">
-					<FolderInbox folder={folder} act={act} label={course.label} />
 				</div>
 			)}
 

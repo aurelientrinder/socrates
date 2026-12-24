@@ -41,7 +41,7 @@ import {
 	type UserSettings,
 } from "@/src/core";
 import { useAppearance } from "./appearance.tsx";
-import { SettingsSection, SettingsRow, Toggle } from "./controls.tsx";
+import { SettingsSection, SettingsRow } from "./controls.tsx";
 import { AgentSection } from "./agent-section.tsx";
 import type { ModelsSettings } from "@/src/core";
 import { MENU_CLOSE_EVENT, MENU_OPEN_EVENT } from "@/components/menu-shell";
@@ -53,7 +53,6 @@ import { downloadFile } from "@/components/artifacts/download";
 import { AppearanceSection, GraphSection } from "./appearance-section.tsx";
 import { KeyboardSection } from "./keyboard-section.tsx";
 import { CalendarSection } from "./calendar-section.tsx";
-import { SyncControls } from "./sync-section.tsx";
 import { SettingsGroup, SettingsAdvanced } from "./controls.tsx";
 import { CalendarIcon, DatabaseIcon, GraduationCapIcon, KeyboardIcon, KeyRoundIcon, NetworkIcon, PaletteIcon, SearchIcon, XIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -68,7 +67,7 @@ const SECTIONS = [
 	{ id: "keyboard", label: "Keyboard", group: "App", desc: "Shortcuts for the things you do most.", keywords: "shortcuts keys bindings rebind" },
 	{ id: "keys", label: "Models & keys", group: "Setup", desc: "Which AI models Socrates uses, and the keys it reaches them with.", keywords: "api key provider anthropic openai gemini model thinking oauth todoist token" },
 	{ id: "graph", label: "Knowledge map", group: "Setup", desc: "The map of what you have learned, built from your sessions.", keywords: "graph extraction concepts" },
-	{ id: "general", label: "Data & updates", group: "Setup", desc: "Your sessions, map, flashcards and exams live on this computer.", keywords: "update backup restore export import data" },
+	{ id: "general", label: "Data", group: "Setup", desc: "Your sessions, map, flashcards and exams.", keywords: "backup restore export import data" },
 ] as const;
 const GROUPS = ["Studying", "App", "Setup"] as const;
 const SECTION_DESC = Object.fromEntries(SECTIONS.map((s) => [s.id, s.desc])) as Record<(typeof SECTIONS)[number]["id"], string>;
@@ -93,10 +92,6 @@ const DialogContext = createContext<{ open: (section?: string, row?: string) => 
 /** AppShell-level mount: the sidebar row and the mod+, chord call this.
  *  `open(section)` lands the dialog on a specific section (the first-run
  *  setup flow deep-links to Keys when no provider key exists yet). */
-/** The auto-update row's hint (tooltip wave): honest user language — no
- *  stream vocabulary. Exported for the copy pin (tooltip-mechanism test). */
-export const AUTO_UPDATE_HINT = "Automatic updates arrive in an upcoming release";
-
 export function SettingsDialogProvider({
 	children,
 }: {
@@ -385,22 +380,7 @@ export function SettingsDialogBody({
 					) : (
 						<div>
 							{active === "general" && (
-								<SettingsSection title="Data & updates" hint={SECTION_DESC.general} testid="section-general">
-									<SettingsGroup label="Updates">
-										<SettingsRow
-										label="Update automatically"
-										hint={AUTO_UPDATE_HINT}
-										testid="row-auto-update"
-									>
-										<Toggle
-											checked={record.general?.autoUpdate ?? true}
-											label="auto update"
-											onChange={(on) =>
-												void write("general", { autoUpdate: on })
-											}
-										/>
-									</SettingsRow>
-									</SettingsGroup>
+								<SettingsSection title="Data" hint={SECTION_DESC.general} testid="section-general">
 									<SettingsGroup label="About">
 										<SettingsRow label="Version" hint="The release of Socrates you are running." testid="row-app-version">
 											<span className="text-[14px] tabular-nums text-muted-foreground" data-testid="app-version">
@@ -423,12 +403,6 @@ export function SettingsDialogBody({
 									>
 										<RestoreControls />
 									</SettingsRow>
-									</SettingsGroup>
-									<SettingsGroup
-										label="Encrypted sync"
-										hint="Sync across devices through iCloud Drive, Dropbox, Google Drive, or Syncthing (AES-256-GCM; your passphrase is never saved)."
-									>
-										<SyncControls />
 									</SettingsGroup>
 								</SettingsSection>
 							)}

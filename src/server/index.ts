@@ -10,7 +10,7 @@ export * from "./events-stream.ts";
 export * from "./chats.ts";
 export { backupIfDue, exportData } from "./backup.ts";
 export { listSnapshots, restoreExport, restoreSnapshot, RestoreError } from "./restore.ts";
-export * from "./sync.ts";
+export * from "./web-auth.ts";
 export * from "./review.ts";
 export * from "./flashcards.ts";
 export * from "./exams.ts";
@@ -20,7 +20,6 @@ export * from "./graph.ts";
 export * from "./handwriting.ts";
 export * from "./sketch.ts";
 export * from "./notes.ts";
-export * from "./notes-folder.ts";
 export * from "./reading-queue.ts";
 export { notesLibrary } from "../store/notes.ts";
 export { NotesImportError } from "../agent/subagents/extraction.ts";
@@ -70,8 +69,11 @@ export * from "./courses.ts";
 export * from "./class-page.ts";
 export * from "./course-calendar.ts";
 export {
+	GOOGLE_CALLBACK_PATH,
+	resolvePublicOrigin,
 	googleCalendarStatus,
 	startGoogleSignIn,
+	completeGoogleSignIn,
 	cancelGoogleSignIn,
 	disconnectGoogle,
 	type GoogleCalendarStatus,

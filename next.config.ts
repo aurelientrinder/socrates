@@ -27,22 +27,25 @@ const CONTENT_SECURITY_POLICY = [
 const nextConfig: NextConfig = {
 	// The running version, shown under Settings > Data & updates > About.
 	env: { NEXT_PUBLIC_APP_VERSION: packageMetadata.version },
-	// Desktop target (Electron wrapper, 2026-09-17): standalone output = a
-	// self-contained .next/standalone/server.js the Electron shell spawns
-	// on 127.0.0.1. Harmless for plain web deploys (extra build output).
-	// The manual copies the docs require — public/ and .next/static — are
-	// done by scripts/build-server.mjs.
+	// Standalone output produces a self-contained .next/standalone/server.js
+	// for container/cloud deploys (e.g. Docker / Railway). The manual copies
+	// required by Next.js — public/ and .next/static — are done by
+	// scripts/build-server.mjs.
 	output: "standalone",
 	async headers() {
+		const pageHeaders = [
+			{ key: "Content-Security-Policy", value: CONTENT_SECURITY_POLICY },
+			{ key: "X-Content-Type-Options", value: "nosniff" },
+			{ key: "Referrer-Policy", value: "no-referrer" },
+			...(!dev
+				? [{ key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains" }]
+				: []),
+		];
 		return [
 			{
 				// Pages only: API responses are JSON/SSE and carry no markup.
 				source: "/((?!api/).*)",
-				headers: [
-					{ key: "Content-Security-Policy", value: CONTENT_SECURITY_POLICY },
-					{ key: "X-Content-Type-Options", value: "nosniff" },
-					{ key: "Referrer-Policy", value: "no-referrer" },
-				],
+				headers: pageHeaders,
 			},
 		];
 	},
@@ -52,37 +55,28 @@ const nextConfig: NextConfig = {
 	experimental: {
 		proxyClientMaxBodySize: "200mb",
 	},
-	// SAFETY (empirically verified 2026-09-17): without this, output file
-	// tracing sweeps the repo's real data/ — chat records, graph ledgers —
-	// INTO the standalone bundle. A shipped desktop app would carry the
-	// developer's session data inside it.
+	// SAFETY: without this, output file tracing sweeps the repo's real
+	// data/ — chat records, graph ledgers — INTO the standalone bundle.
 	//
-	// SECRETS (2026-10-08, caught in the payload audit): the same sweep
-	// ships the repo-root auth.json — the DEV BYOK key store — byte-identical
-	// into the DMG (the packaged app never reads it: the shell passes
-	// LH_AUTH_FILE → userData). Excluded here; build-server.mjs also REFUSES
-	// to package any standalone still containing it. .env* belt-and-braces
-	// the same class. Next also copies loaded bare .env after tracing;
-	// the build-server refusal remains required even with these excludes.
+	// SECRETS: the same sweep would ship the repo-root auth.json (the DEV
+	// BYOK key store) into the standalone build (the hosted server reads
+	// LH_AUTH_FILE from the mounted /data volume instead). Excluded here;
+	// build-server.mjs also REFUSES to package any standalone containing it.
+	// .env* belt-and-braces the same class. Next also copies loaded bare .env
+	// after tracing; the build-server refusal remains required.
 	//
-	// ⚠ EXCLUDE PATTERNS ARE LOAD-BEARING IN WAYS THE DOCS DON'T DESCRIBE
-	// (empirically established 2026-10-08): adding dir excludes like
-	// "dist/**/*" / "./dist/**/*" for repo-root output dirs STRIPPED THE
-	// server-external packages (the SDK lost everything under its dist/ —
-	// the traced copy collapsed to a bare package.json and the packaged
-	// server died on ERR_MODULE_NOT_FOUND).
+	// ⚠ EXCLUDE PATTERNS ARE LOAD-BEARING IN WAYS THE DOCS DON'T DESCRIBE:
+	// adding dir excludes like "dist/**/*" / "./dist/**/*" for repo-root
+	// output dirs stripped server-external packages (the SDK lost everything
+	// under its dist/ and the server died on ERR_MODULE_NOT_FOUND).
 	// Anchored "./"-prefixed forms behave the same. **/data/**/* fixes
 	// suffix matching in Next's JavaScript collector, but NOT its native
 	// Turbopack tracer: that still prunes gcp-metadata and its private deps.
 	// Keep the narrow closure workaround below AND the native runtime gate.
 	// Real SDK data/ directories still need their explicit includes too.
-	// The recursive-DMG payload (repo dist/ swept into the bundle, shipping
-	// the previous build inside the next) is instead prevented by the
-	// desktop:dist clean step AND targeted post-trace curation in
-	// scripts/build-server.mjs (2026-10-11): remove standalone-root dist/
-	// and node_modules/electron/ (the demo helper's DEV runtime; packaged
-	// helpers use the app's own binary). Runtime dependencies' dist/ dirs
-	// stay intact, and the script guards against leaked data/keys.
+	// Targeted post-trace curation in scripts/build-server.mjs removes any
+	// standalone-root dist/ while leaving runtime dependencies' dist/ dirs
+	// intact, and guards against leaked data/keys.
 	outputFileTracingExcludes: {
 		"*": [
 			"**/data/**/*",

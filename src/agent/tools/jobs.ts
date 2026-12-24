@@ -58,7 +58,9 @@ export const visualInputSchema = Type.Object({
 });
 
 export const pdfInputSchema = Type.Object({
-	path: Type.String({ description: "Path to the learner's PDF (relative or absolute), exactly as they gave it." }),
+	path: Type.String({
+		description: "Path to an imported saved-note PDF returned by the notes tool (relative to the saved notes library or absolute within it).",
+	}),
 	question: Type.String({
 		description:
 			"What you need from the document — the specific content, explanation, or answer to extract and brief. " +
@@ -114,11 +116,10 @@ const VISUAL_DESCRIPTION =
 	"The call is ASYNC and fire-and-forget — it resolves immediately and your turn continues; the verified figure arrives later " +
 	"as a new message.";
 const PDF_DESCRIPTION =
-	"Dispatch a background sub-agent that READS a learner-provided PDF on your behalf (triage, targeted extraction, visual page " +
-	"reading for equations and diagrams) and returns a brief with page citations. Use it when the learner gives you a PDF path " +
-	"and you need its CONTENT for the lesson. The call is ASYNC and fire-and-forget — it resolves immediately and your turn " +
-	"continues; the brief arrives later as a new message. For quick looks at plain text or image files, use the read tool " +
-	"directly instead of dispatching.";
+	"Dispatch a background sub-agent that READS an imported saved-note PDF from the learner's notes library on your behalf " +
+	"(triage, targeted extraction, visual page reading for equations and diagrams) and returns a brief with page citations. " +
+	"Pass a PDF path returned by the notes tool. The call is ASYNC and fire-and-forget — it resolves immediately and your turn " +
+	"continues; the brief arrives later as a new message.";
 
 /**
  * Per-request job tool registry: each tool closes over the composition root's

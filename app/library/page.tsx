@@ -14,8 +14,6 @@ import { SessionLibrary } from "@/components/session-library";
  * the exam cheat sheets.
  * The Calendar tab (2026-10-29) is the learner's calendar as a week grid,
  * where each event is filed under a class by hand.
- * The Notes folder (2026-11-01) is the watched folder (a reMarkable export
- * folder…), one subfolder per class, read page by page, never twice.
  * /notes redirects here.
  */
 export default async function LibraryPage({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {

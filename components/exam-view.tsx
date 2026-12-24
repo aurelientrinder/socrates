@@ -378,7 +378,7 @@ function RunningPaper({ view, answers, busy, error, saveState, now, onAnswer, on
 	};
 	return (
 		<>
-			<header className="lh-drag sticky top-0 z-10 -mx-6 flex flex-wrap items-center gap-3 border-b border-border/60 bg-background/95 px-6 py-3 backdrop-blur sm:-mx-10 sm:px-10">
+			<header className="sticky top-0 z-10 -mx-6 flex flex-wrap items-center gap-3 border-b border-border/60 bg-background/95 px-6 py-3 backdrop-blur sm:-mx-10 sm:px-10">
 				<p className="min-w-0 flex-1 truncate font-semibold">{view.title}</p>
 				<span data-testid="exam-save" className="text-xs text-muted-foreground">
 					{saveState === "saving" ? "Saving…" : saveState === "offline" ? "Not saved yet, retrying" : "Saved"}

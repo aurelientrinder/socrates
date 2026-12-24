@@ -21,7 +21,7 @@ export function verifyProviderRuntime(standalone, runtime = process.execPath) {
 		fs.writeFileSync(path.join(home, "auth.json"), "{}\n", { mode: 0o600 });
 		const result = spawnSync(runtime, [fileURLToPath(import.meta.url), "--probe", path.resolve(standalone)], {
 			cwd: home,
-			env: { ...probeEnv(process.env, home), ELECTRON_RUN_AS_NODE: "1" },
+			env: probeEnv(process.env, home),
 			encoding: "utf8", timeout: 30_000, maxBuffer: 128 * 1024,
 		});
 		if (result.status !== 0 || result.error) {

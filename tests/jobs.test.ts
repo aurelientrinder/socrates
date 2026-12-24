@@ -719,8 +719,17 @@ describe("research runner (async protocol §3)", () => {
 
 
 describe("pdf runner (sources v0)", () => {
-	const PDF_FIXTURE = path.join(import.meta.dirname, "fixtures", "sample-3page.pdf");
+	const SRC_FIXTURE = path.join(import.meta.dirname, "fixtures", "sample-3page.pdf");
+	fs.mkdirSync(PATHS.notes, { recursive: true });
+	const noteDir = fs.mkdtempSync(path.join(PATHS.notes, "test-pdf-runner-"));
+	const PDF_FIXTURE = path.join(noteDir, "sample-3page.pdf");
+	fs.copyFileSync(SRC_FIXTURE, PDF_FIXTURE);
+	const REAL_PDF_FIXTURE = fs.realpathSync(PDF_FIXTURE);
 	const PDF_INPUT = { path: PDF_FIXTURE, question: "What is the integral of x dx?" };
+
+	after(() => {
+		fs.rmSync(noteDir, { recursive: true, force: true });
+	});
 
 	/** A pdf-reader that triages, extracts pages 1-2, then briefs. */
 	function pdfReaderModel(): PiEngine {
@@ -752,7 +761,7 @@ describe("pdf runner (sources v0)", () => {
 		assert.equal(done.status, "done");
 		assert.equal(done.activity, "delivered");
 		const result = done.result as PdfResult;
-		assert.equal(result.path, PDF_FIXTURE);
+		assert.equal(result.path, REAL_PDF_FIXTURE);
 		assert.match(result.brief, /integral rule/);
 		assert.deepEqual(result.pagesRead, [1, 2], "extracted pages are READ pages");
 		assert.deepEqual(result.pagesConsulted, [1, 2]);
@@ -1467,20 +1476,22 @@ describe("prompt composition", () => {
 		assert.ok(!prober.includes("predict → teach → check"), "the teaching cycle stays out of the prober");
 	});
 
-	it("the sources-v0 prompt lines compose: read/pdf doctrine in the teacher, the read line in the prober", () => {
+	it("the saved-notes / pdf-job prompt lines compose in both teacher and prober", () => {
 		const teacher = composeInstructions("teacher");
 		assert.ok(teacher.includes("Learner source files"), "the teacher carries the source-files section");
 		assert.ok(teacher.includes("brief with page citations"), "the pdf brief's citation duty is stated");
 		const prober = composeInstructions("prober");
-		assert.ok(prober.includes("the `read` tool can inspect it directly"), "the prober knows it can read learner files");
+		assert.ok(prober.includes("search them with `notes`"), "the prober knows to search uploaded notes");
+		assert.ok(!prober.includes("the `read` tool can inspect it directly"), "no host-fs read tool reference");
 	});
 
-	it("the sources-v1 shared fragment composes into BOTH agents (find/ls/grep doctrine)", () => {
+	it("the shared learner-files fragment composes saved-notes doctrine into BOTH agents (no host-fs tools)", () => {
 		for (const kind of ["teacher", "prober"] as const) {
 			const instructions = composeInstructions(kind);
 			assert.ok(instructions.includes("## Learner files"), `${kind} carries the shared learner-files fragment`);
-			assert.ok(instructions.includes("find it yourself with `find`"), `${kind} knows to locate files itself`);
-			assert.ok(instructions.includes("home directory"), `${kind} knows the home-anchored path rule`);
+			assert.ok(instructions.includes("**Saved notes.**"), `${kind} carries saved notes guidance`);
+			assert.ok(!instructions.includes("find it yourself with `find`"), `${kind} has no host-fs find doctrine`);
+			assert.ok(!instructions.includes("home directory"), `${kind} has no home-anchored path rule`);
 		}
 		// the agent's OWN fragments compose before the shared appendix
 		// (the reorder's order rule, 2026-09-27: job and method lead)

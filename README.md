@@ -9,7 +9,7 @@
 <p align="center"><strong>An agent harness for learning.</strong></p>
 
 <p align="center">
-  <a href="https://learnharness.ai">Download</a> ·
+  <a href="docs/deploy-railway.md">Deploy on Railway</a> ·
   <a href="#how-it-works">How it works</a> ·
   <a href="docs/development.md">Documentation</a> ·
   <a href="https://github.com/amosblomqvist/learnharness/issues">Issues</a>
@@ -40,17 +40,22 @@ Future teaching sessions can read the graph instead of starting from scratch. Pr
 
 ![LearnHarness knowledge graph](docs/assets/knowledge-graph.png)
 
-## Download and get started
+## Get started
 
-**[Download from learnharness.ai](https://learnharness.ai)** · [GitHub Releases](https://github.com/amosblomqvist/learnharness/releases)
+Socrates runs as a self-hosted web app — locally or deployed to Railway with one volume and automatic redeploys on `git push`.
 
-- **macOS (Apple Silicon):** signed and notarized DMG. Drag the app to Applications.
-- **Windows (x64):** run the installer. It is currently unsigned; Windows may show an “unknown publisher” or SmartScreen warning.
-- **Linux (x64):** make the AppImage executable and open it, or install the Debian/Ubuntu `.deb`.
+### Deploy on Railway
+
+Follow the [Railway deployment guide](docs/deploy-railway.md) to deploy from GitHub with a persistent `/data` volume, HTTPS domain, and password sign-in (`SOCRATES_PASSWORD`).
+
+### Run locally
+
+```bash
+npm install
+npm run dev        # http://127.0.0.1:3000
+```
 
 Add your Gemini API key (a free Google AI Studio key works) and choose your models, then start a session with what you want to understand. Socrates talks to Google's Gemini API through the official `@google/genai` SDK; the model list also grows with whatever Google exposes for your key. Dictation and web search use the same key.
-
-All three platforms support in-app updates.
 
 ## Your keys, your data
 
@@ -67,7 +72,7 @@ npm run dev        # http://127.0.0.1:3000
 npm test           # deterministic, no LLM, no network
 ```
 
-See the [development guide](docs/development.md), [architecture](docs/architecture.md), and [desktop release guide](docs/desktop-release.md).
+See the [development guide](docs/development.md), [architecture](docs/architecture.md), and [Railway deployment guide](docs/deploy-railway.md).
 
 Questions, bug reports, and feature requests: [GitHub Issues](https://github.com/amosblomqvist/learnharness/issues).
 

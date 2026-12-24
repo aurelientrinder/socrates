@@ -246,7 +246,8 @@ export function figureTool(figures: Map<string, string>): AgentTool<any> {
 			figures.set(id, svg);
 			const note = `Figure "${id}" saved. Reference it as figure: "${id}".`;
 			const headless = getHeadless();
-			if (headless.unavailableReason()) return { content: [{ type: "text" as const, text: `${note} (No preview available: re-read your SVG coordinates carefully.)` }], details: undefined };
+			const svgReason = headless.svgUnavailableReason ? headless.svgUnavailableReason() : headless.unavailableReason();
+			if (svgReason) return { content: [{ type: "text" as const, text: `${note} (No preview available: re-read your SVG coordinates carefully.)` }], details: undefined };
 			try {
 				const png = await headless.renderSvg(svg);
 				return {

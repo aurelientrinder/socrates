@@ -132,7 +132,7 @@ export async function runVisualMaker(input: VisualMakerInput, opts: VisualMakerO
 	const brief = input.brief.trim() || "(no brief)";
 	const maxIterations = opts.maxIterations ?? 8;
 
-	const reason = headless.unavailableReason();
+	const reason = headless.svgUnavailableReason ? headless.svgUnavailableReason() : headless.unavailableReason();
 	if (reason) {
 		return { svg: "", notes: `FAILED: ${reason}` };
 	}

@@ -63,8 +63,6 @@ export * from "./briefing.ts";
 export * from "./study-plan.ts";
 // Course groups: calendar classes suggested as groups of notes + sessions. Pure.
 export * from "./courses.ts";
-export * from "./capture-window.ts";
-export * from "./notes-folder.ts";
 export * from "./course-calendar.ts";
 export * from "./course-lens.ts";
 export * from "./class-page.ts";
@@ -121,7 +119,6 @@ export * from "./literal-newlines.ts";
 export * from "./llm-types.ts";
 export * from "./tool-narration.ts";
 export * from "./diagram.ts";
-export * from "./sync-merge.ts";
 export * from "./source-quote.ts";
 export * from "./study-flow.ts";
 export * from "./lesson-sections.ts";

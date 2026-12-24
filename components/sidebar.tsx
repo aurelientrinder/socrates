@@ -25,6 +25,7 @@ import type { ChatListItem } from "@/src/core";
 import { bindingForAction, formatBinding, kbdEventForAction } from "@/src/core";
 import { useClasses, useSessionClassColors } from "@/components/use-class-colors";
 import { startPlanStep } from "@/components/plan-start";
+import { SignOutButton } from "@/components/sign-out-button";
 import type { BriefingItem } from "@/src/core";
 
 /**
@@ -35,53 +36,6 @@ import type { BriefingItem } from "@/src/core";
  */
 
 const STORAGE_KEY = "lh:sidebar-open";
-
-/*
- * Narrow-window behavior (owner, 2026-09-17): below SIDEBAR_AUTOCLOSE the
- * sidebar would squeeze the page below the 640px window floor (the two
- * numbers compose: 640 + 288 sidebar = 928), so it auto-closes — and
- * auto-RESTORES when the window widens again (owner choice: the sidebar
- * pops back, not a manual re-open). The whole behavior is one expression:
- * rendered = pref && !narrow, where pref is the persisted user choice.
- * Manual closes persist and stay closed; auto-close does not touch the
- * preference. Opening the sidebar while narrow asks the Electron shell to
- * widen the window to the threshold (window.lh.expandWindow, IPC in
- * electron/main.cjs) — the resize listener flips `narrow` and the sidebar
- * appears. In the plain browser there is no window to widen and no
- * suppression — a narrow tab opens the sidebar if the user says so.
- *
- * Mirrors SIDEBAR_AUTOCLOSE in electron/main.cjs — keep in sync.
- */
-const SIDEBAR_AUTOCLOSE = 928;
-
-// Module scope, guarded for SSR (the server has no navigator).
-const IS_ELECTRON = typeof navigator !== "undefined" && navigator.userAgent.includes("Electron");
-
-declare global {
-	interface Window {
-		/** Preload bridge (electron/preload.cjs) — Electron only, absent in the browser. */
-		lh?: {
-			/** Read-only host OS; determines the native-control gutter. */
-			platform?: string;
-			expandWindow: () => void;
-			/** The zoom truth (owner round 7): subscribes to "lh:zoom" pushes; returns unsubscribe. */
-			onZoom?: (cb: (factor: number) => void) => () => void;
-			getZoom?: () => Promise<number>;
-			/** Auto-update channel (Wave C, 2026-10-10): "lh:update-status" pushes once a staged update exists. */
-			onUpdateStatus?: (cb: (status: { status: string; version: string | null }) => void) => () => void;
-			installUpdate?: () => void;
-			getUpdateStatus?: () => Promise<{ status: string; version: string | null } | null>;
-			openUpdatePage?: () => void;
-			/** Open a saved note's original file in the system's default app. */
-			openNote?: (id: string) => Promise<{ ok: boolean; error?: string }>;
-			pickFolder?: () => Promise<string | null>;
-			openWatchedFolder?: (sub?: string) => Promise<{ ok: boolean; error?: string }>;
-			/** Live reMarkable capture (2026-11-08): open windows, and one picture of a window. */
-			listCaptureWindows?: () => Promise<{ ok: boolean; error?: string; windows?: Array<{ id: string; name: string; thumbnail: string }> }>;
-			captureWindow?: (id: string, full?: boolean) => Promise<{ ok: boolean; error?: string; dataUrl?: string; width?: number; height?: number }>;
-		};
-	}
-}
 
 const SidebarContext = createContext<{ open: boolean; toggle: () => void }>({
 	open: false,
@@ -96,66 +50,21 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
 	// Start closed so server and client first-render agree (no hydration
 	// mismatch); the stored value is applied after mount.
 	const [open, setOpen] = useState(false);
-	const [narrow, setNarrow] = useState(false);
 	const [mounted, setMounted] = useState(false);
 
 	useEffect(() => {
-		// Electron shell detection (merged chrome, 2026-09-17): keys the
-		// .lh-electron CSS (app/globals.css) that turns the header bands
-		// into the window's drag surface. Post-mount only — server HTML
-		// and first client render must agree (no hydration mismatch),
-		// and in the plain browser the class never appears.
-		if (IS_ELECTRON) {
-			document.documentElement.classList.add("lh-electron");
-			document.documentElement.dataset.lhPlatform = window.lh?.platform ?? "";
-		}
-
-		// THE ZOOM TRUTH (owner round 7, 2026-10-05): ⌘±/⌘0 zoom the UI
-		// (Electron zoomFactor) while the native traffic lights stay
-		// physical-fixed — the CSS gutter lengths divide by this factor so
-		// their RENDERED size never moves. getZoom covers the first-paint
-		// race; every later change arrives as an lh:zoom push.
-		const setZoomVar = (factor: number) =>
-			document.documentElement.style.setProperty("--lh-zoom", String(factor));
-		const off = window.lh?.onZoom?.(setZoomVar);
-		void window.lh?.getZoom?.().then(setZoomVar);
-
 		const stored = localStorage.getItem(STORAGE_KEY);
 		// Default: open (first run introduces the sidebar).
 		setOpen(stored === null ? true : stored === "1");
 		setMounted(true);
-		return () => off?.();
-	}, []);
-
-	// Narrow-window auto-close/auto-restore (see SIDEBAR_AUTOCLOSE note):
-	// fires only on actual resizes — a boolean compare, no layout work.
-	// Both this and the mount effect land before the first paint, so a
-	// narrow window never flashes the open sidebar on load.
-	useEffect(() => {
-		if (!IS_ELECTRON) return; // plain-browser tabs open freely
-		const onResize = () => setNarrow(window.innerWidth < SIDEBAR_AUTOCLOSE);
-		onResize();
-		window.addEventListener("resize", onResize);
-		return () => window.removeEventListener("resize", onResize);
 	}, []);
 
 	const toggle = useCallback(() => {
-		// Opening while narrow (auto-closed, or the user's own closed-at-
-		// narrow): ask the shell to widen to the threshold — the resize
-		// listener flips `narrow` and the sidebar appears. The preference
-		// persists like any other open, so a restart at a narrow width
-		// still auto-restores when widened.
-		if (narrow && !open) {
-			localStorage.setItem(STORAGE_KEY, "1");
-			setOpen(true);
-			window.lh?.expandWindow();
-			return;
-		}
 		setOpen((v) => {
 			localStorage.setItem(STORAGE_KEY, v ? "0" : "1");
 			return !v;
 		});
-	}, [narrow, open]);
+	}, []);
 
 	// ⌘B: the global shortcut dispatches kbdEventForAction("toggle-sidebar")
 	// and the context answers on exactly that name — the shared spelling
@@ -170,7 +79,7 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
 		return () => window.removeEventListener(event, onToggle);
 	}, [toggle]);
 
-	const value = useMemo(() => ({ open: open && !narrow, toggle }), [open, narrow, toggle]);
+	const value = useMemo(() => ({ open, toggle }), [open, toggle]);
 
 	return (
 		<SidebarContext.Provider value={value}>
@@ -197,8 +106,8 @@ export function SidebarToggle() {
 	return (
 		<span
 			className={cn(
-				"sidebar-motion lh-no-drag relative flex h-9 shrink-0 overflow-hidden duration-200",
-				open ? "w-0 -mr-3" : "w-9 mr-0 lh-closed-toggle",
+				"sidebar-motion relative flex h-9 shrink-0 overflow-hidden duration-200",
+				open ? "w-0 -mr-3" : "w-9 mr-0",
 			)}
 		>
 			<Hint label="Open sidebar" action="toggle-sidebar">
@@ -931,15 +840,10 @@ function SessionsSidebar() {
 			aria-hidden={!open}
 		>
 			<div className="flex h-full w-72 flex-col border-r bg-sidebar">
-				{/* LH wordmark — the owner's header; close toggle sits at the edge.
-				    Merged chrome (2026-09-17): in Electron this band is the
-				    window's drag surface and starts after the traffic lights
-				    (.lh-lights-gutter); in the browser those classes are inert. */}
-				<div className="lh-drag lh-lights-gutter flex items-center justify-between px-4 py-3">
+				{/* LH wordmark — the owner's header; close toggle sits at the edge. */}
+				<div className="flex items-center justify-between px-4 py-3">
 					{/* The owner's mark (2026-09-17) replaces the "LH" text — still the
-					    home link, still vertically centered by the band's items-center.
-					    The 92px .lh-lights-gutter keeps it clear of the traffic lights
-					    with the lights' own edge-inset as the gap. */}
+					    home link, still vertically centered by the band's items-center. */}
 					{/* Hover mirrors the ghost toggle buttons (owner ask, 2026-09-17):
 					    same size-9 chip geometry, same hover:bg-accent treatment. */}
 					<Hint
@@ -952,7 +856,7 @@ function SessionsSidebar() {
 						<Link
 							href="/"
 							aria-label="Home"
-							className="lh-no-drag flex h-9 shrink-0 items-center gap-2.25 rounded-md px-1 transition-colors hover:bg-accent hover:text-accent-foreground dark:hover:bg-accent/50"
+							className="flex h-9 shrink-0 items-center gap-2.25 rounded-md px-1 transition-colors hover:bg-accent hover:text-accent-foreground dark:hover:bg-accent/50"
 						>
 							<SocratesMark className="size-5.5" />
 							{/* The wordmark (redesign wave): the app's name in the title face. */}
@@ -965,7 +869,7 @@ function SessionsSidebar() {
 							size="icon"
 							aria-label="Close sidebar"
 							onClick={toggle}
-							className="lh-no-drag size-7 rounded-[7px] text-muted-foreground"
+							className="size-7 rounded-[7px] text-muted-foreground"
 						>
 							<PanelLeftCloseIcon className="size-4" />
 						</Button>
@@ -1205,17 +1109,20 @@ function SessionsSidebar() {
 					    learner opted out (no ambient signal, user decision). */}
 					<ActivitySection
 						leading={
-							<Hint label="Settings" action="open-settings" side="right">
-								<button
-									type="button"
-									onClick={() => openSettings()}
-									data-testid="settings-entry"
-									className="flex h-8.5 flex-1 items-center gap-2 rounded-lg px-2.5 text-[13.5px] font-medium text-muted-foreground transition-colors hover:bg-ink-soft hover:text-foreground"
-								>
-									<SettingsIcon className="size-3.75" />
-									Settings
-								</button>
-							</Hint>
+							<div className="flex flex-1 items-center gap-1">
+								<Hint label="Settings" action="open-settings" side="right">
+									<button
+										type="button"
+										onClick={() => openSettings()}
+										data-testid="settings-entry"
+										className="flex h-8.5 flex-1 items-center gap-2 rounded-lg px-2.5 text-[13.5px] font-medium text-muted-foreground transition-colors hover:bg-ink-soft hover:text-foreground"
+									>
+										<SettingsIcon className="size-3.75" />
+										Settings
+									</button>
+								</Hint>
+								<SignOutButton />
+							</div>
 						}
 					/>
 				</div>

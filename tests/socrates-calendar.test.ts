@@ -124,3 +124,96 @@ describe("reading events", () => {
 		assert.equal(g.toStudyEvent(base, "cal")!.kind, undefined);
 	});
 });
+
+describe("web OAuth callback", () => {
+	afterEach(() => {
+		g.cancelGoogleSignIn();
+	});
+
+	it("resolvePublicOrigin prefers APP_URL, then forwarded headers, then host, then req.url", () => {
+		const req = new Request("http://internal:3000/api/integrations/google", {
+			headers: { "x-forwarded-proto": "https, http", "x-forwarded-host": "socrates.example.com, proxy.local", host: "internal:3000" },
+		});
+		assert.equal(g.resolvePublicOrigin(req, { APP_URL: "https://custom.example.org/subpath/" }), "https://custom.example.org");
+		assert.equal(g.resolvePublicOrigin(req, { APP_URL: "not-a-url" }), "https://socrates.example.com");
+		assert.equal(g.resolvePublicOrigin(req, {}), "https://socrates.example.com");
+		const hostOnly = new Request("http://internal:3000/api/integrations/google", { headers: { host: "localhost:4000" } });
+		assert.equal(g.resolvePublicOrigin(hostOnly, {}), "http://localhost:4000");
+		const bare = new Request("http://127.0.0.1:3000/api/integrations/google");
+		assert.equal(g.resolvePublicOrigin(bare, {}), "http://127.0.0.1:3000");
+	});
+
+	it("completes a valid sign-in flow with PKCE and rejects single-use replay", async () => {
+		const started = await g.startGoogleSignIn("https://socrates.up.railway.app/");
+		assert.equal(started.ok, true);
+		const authUrl = new URL(started.authUrl);
+		assert.equal(authUrl.searchParams.get("redirect_uri"), `https://socrates.up.railway.app${g.GOOGLE_CALLBACK_PATH}`);
+		assert.equal(authUrl.searchParams.get("code_challenge_method"), "S256");
+		assert.equal(authUrl.searchParams.get("access_type"), "offline");
+		assert.equal(authUrl.searchParams.get("prompt"), "consent");
+		const state = authUrl.searchParams.get("state")!;
+		assert.ok(state.length >= 20);
+		assert.equal(g.googleCalendarStatus().pending, true);
+
+		const idPayload = Buffer.from(JSON.stringify({ email: "learner@example.com" })).toString("base64url");
+		let tokenForm: URLSearchParams | undefined;
+		globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
+			if (String(input).includes("oauth2.googleapis.com/token")) {
+				tokenForm = new URLSearchParams(String(init?.body ?? ""));
+				return new Response(JSON.stringify({
+					access_token: "acc-1",
+					refresh_token: "ref-1",
+					expires_in: 3600,
+					scope: NARROW,
+					id_token: `hdr.${idPayload}.sig`,
+				}), { status: 200 });
+			}
+			return new Response("{}", { status: 404 });
+		}) as typeof fetch;
+
+		const res = await g.completeGoogleSignIn(new URLSearchParams({ state, code: "auth-code-1" }));
+		assert.deepEqual(res, { ok: true, email: "learner@example.com" });
+		assert.equal(tokenForm?.get("redirect_uri"), `https://socrates.up.railway.app${g.GOOGLE_CALLBACK_PATH}`);
+		assert.equal(tokenForm?.get("code"), "auth-code-1");
+		assert.ok(tokenForm?.get("code_verifier"));
+		assert.equal(g.googleCalendarStatus().connected, true);
+		assert.equal(g.googleCalendarStatus().email, "learner@example.com");
+		assert.equal(g.googleCalendarStatus().pending, false);
+
+		// Single-use: replaying the same state must fail
+		const replay = await g.completeGoogleSignIn(new URLSearchParams({ state, code: "auth-code-1" }));
+		assert.equal(replay.ok, false);
+		assert.equal(replay.status, 400);
+	});
+
+	it("rejects missing/bad state and duplicate query parameters", async () => {
+		const started = await g.startGoogleSignIn("https://socrates.up.railway.app");
+		assert.equal(started.ok, true);
+		const state = new URL(started.authUrl).searchParams.get("state")!;
+
+		const dup = await g.completeGoogleSignIn(new URLSearchParams(`state=${state}&state=${state}&code=x`));
+		assert.equal(dup.ok, false);
+		assert.equal(dup.status, 400);
+
+		const bad = await g.completeGoogleSignIn(new URLSearchParams({ state: "wrong-state", code: "x" }));
+		assert.equal(bad.ok, false);
+		assert.equal(bad.status, 400);
+
+		const missing = await g.completeGoogleSignIn(new URLSearchParams({ code: "x" }));
+		assert.equal(missing.ok, false);
+		assert.equal(missing.status, 400);
+	});
+
+	it("handles access_denied cleanly and clears pending state", async () => {
+		const started = await g.startGoogleSignIn("https://socrates.up.railway.app");
+		assert.equal(started.ok, true);
+		const state = new URL(started.authUrl).searchParams.get("state")!;
+
+		const denied = await g.completeGoogleSignIn(new URLSearchParams({ state, error: "access_denied" }));
+		assert.equal(denied.ok, false);
+		assert.equal(denied.status, 200);
+		assert.equal(denied.message, "Sign-in was cancelled.");
+		assert.equal(g.googleCalendarStatus().pending, false);
+		assert.equal(g.googleCalendarStatus().error, "Sign-in was cancelled.");
+	});
+});

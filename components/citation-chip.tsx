@@ -95,9 +95,8 @@ export function CitationChip({ n, citation }: { n: number; citation: Citation })
 		};
 	}, [open]);
 
-	const openFile = async () => {
-		if (window.lh?.openNote) await window.lh.openNote(citation.noteId);
-		else window.open(`/api/notes/${citation.noteId}/file`, "_blank", "noopener");
+	const openFile = () => {
+		window.open(`/api/notes/${citation.noteId}/file`, "_blank", "noopener");
 	};
 
 	const missing = state.status === "missing" || (state.status === "ok" && state.passage === null);

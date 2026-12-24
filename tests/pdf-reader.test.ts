@@ -12,7 +12,8 @@ import type { PiEngine } from "../src/agent/models.ts";
 import { runPdfReaderAgent } from "../src/agent/subagents/pdf-reader.ts";
 import type { HeadlessApi } from "../src/agent/subagents/headless.ts";
 
-const FIXTURE = path.join(import.meta.dirname, "fixtures", "sample-3page.pdf");
+const FIXTURES_DIR = path.join(import.meta.dirname, "fixtures");
+const FIXTURE = path.join(FIXTURES_DIR, "sample-3page.pdf");
 
 function fauxEngine(steps: FauxResponseStep[]): PiEngine {
 	const faux = createFauxCore({ tokenSize: { min: 64, max: 64 } });
@@ -60,7 +61,7 @@ describe("pdf-reader loop (faux engine)", () => {
 		]);
 		const result = await runPdfReaderAgent(
 			{ path: FIXTURE, question: "what is the integral of x?" },
-			{ engine },
+			{ engine, allowedRoot: FIXTURES_DIR },
 		);
 		assert.equal(result.path, FIXTURE);
 		assert.match(result.brief, /integral rule/);
@@ -83,7 +84,7 @@ describe("pdf-reader loop (faux engine)", () => {
 		]);
 		const result = await runPdfReaderAgent(
 			{ path: FIXTURE, question: "integral of x?" },
-			{ engine, onActivity: (line) => void (line && (nudged ||= line.startsWith("pdf_search"))) },
+			{ engine, allowedRoot: FIXTURES_DIR, onActivity: (line) => void (line && (nudged ||= line.startsWith("pdf_search"))) },
 		);
 		assert.match(result.brief, /Found it on page 1/);
 		assert.deepEqual(result.pagesRead, [], "search hits consult but do not read (the split)");
@@ -103,7 +104,7 @@ describe("pdf-reader loop (faux engine)", () => {
 		]);
 		const result = await runPdfReaderAgent(
 			{ path: FIXTURE, question: "what is the force formula?" },
-			{ engine, headless },
+			{ engine, headless, allowedRoot: FIXTURES_DIR },
 		);
 		assert.deepEqual(result.pagesRead, [2, 3], "rendered pages are read pages");
 		assert.deepEqual(result.pagesConsulted, [2, 3]);
@@ -125,6 +126,7 @@ describe("pdf-reader loop (faux engine)", () => {
 			{ path: FIXTURE, question: "page 1 content?" },
 			{
 				engine,
+				allowedRoot: FIXTURES_DIR,
 				headless: {
 					available: () => false,
 					unavailableReason: () => "No Chrome found",
@@ -148,8 +150,8 @@ describe("pdf-reader loop (faux engine)", () => {
 	it("an unreadable source fails deterministically before any model call", async () => {
 		const engine = fauxEngine([fauxAssistantMessage([fauxText("never reached")])]);
 		const result = await runPdfReaderAgent(
-			{ path: path.join(import.meta.dirname, "fixtures", "not-a-pdf.txt"), question: "anything" },
-			{ engine },
+			{ path: path.join(FIXTURES_DIR, "not-a-pdf.txt"), question: "anything" },
+			{ engine, allowedRoot: FIXTURES_DIR },
 		);
 		// had the model been consulted, the brief would be its text instead
 		assert.match(result.brief, /^PDF failed:/);

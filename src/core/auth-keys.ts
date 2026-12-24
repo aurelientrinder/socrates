@@ -33,13 +33,13 @@ export const AUTH_KEYS: readonly AuthKeyInfo[] = [
 	{
 		id: "GOOGLE_OAUTH_CLIENT_ID",
 		label: "Google OAuth client ID",
-		description: "For Google Calendar sign-in (daily briefing). Create a Desktop app OAuth client in Google Cloud and paste its client ID here, then sign in from the Today page.",
+		description: "For Google Calendar sign-in (daily briefing). Create a Web application OAuth client in Google Cloud, add https://<your-domain>/api/integrations/google/callback (and http://127.0.0.1:3000/api/integrations/google/callback for local dev) under Authorized redirect URIs, paste its client ID here, then sign in from the Today page.",
 		docsUrl: "https://console.cloud.google.com/apis/credentials",
 	},
 	{
 		id: "GOOGLE_OAUTH_CLIENT_SECRET",
 		label: "Google OAuth client secret",
-		description: "The client secret of the same Desktop app OAuth client (Google requires it for desktop sign-in; it stays on this computer).",
+		description: "The client secret of the same Web application OAuth client. It is stored server-side on your Socrates instance and only sent to Google's token endpoint.",
 		docsUrl: "https://console.cloud.google.com/apis/credentials",
 	},
 	{

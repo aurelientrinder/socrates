@@ -20,18 +20,18 @@ self.addEventListener("activate", (event) => {
 	);
 });
 
-// Network-first for GET navigations/assets; never intercept API mutations or SSE streams.
+// Network-first for GET navigations/assets; never intercept API, SSE, or login routes.
 self.addEventListener("fetch", (event) => {
 	const req = event.request;
 	if (req.method !== "GET") return;
 	const url = new URL(req.url);
 	if (url.origin !== self.location.origin) return;
-	if (url.pathname.startsWith("/api/")) return;
+	if (url.pathname.startsWith("/api/") || url.pathname === "/login" || url.pathname.startsWith("/login/")) return;
 
 	event.respondWith(
 		fetch(req)
 			.then((res) => {
-				if (res.ok && res.type === "basic") {
+				if (res.ok && !res.redirected && res.type === "basic") {
 					const copy = res.clone();
 					caches.open(CACHE).then((cache) => cache.put(req, copy)).catch(() => undefined);
 				}

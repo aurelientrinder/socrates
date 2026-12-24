@@ -4,7 +4,6 @@ import { useState } from "react";
 import { CheckIcon, MinusIcon, XIcon } from "lucide-react";
 import { MessageResponse } from "@/components/ai-elements/message";
 import { DiagramFigure } from "@/components/diagram-figure";
-import { RemarkableCapture } from "@/components/remarkable-capture";
 import { cn } from "@/lib/utils";
 import {
 	CONFIDENCE_STOPS,
@@ -17,10 +16,9 @@ import {
 } from "@/src/core";
 
 /**
- * Shared exam-style problem card, per-part inputs (written / numeric / choice +
- * per-part reMarkable tablet "Show my thinking" capture), and marked rubric
- * breakdown. Used identically by Mock Exam (components/exam-view.tsx) and
- * Study Mode (components/study-problem-card.tsx).
+ * Shared exam-style problem card, per-part inputs (written / numeric / choice),
+ * and marked rubric breakdown. Used identically by Mock Exam
+ * (components/exam-view.tsx) and Study Mode (components/study-problem-card.tsx).
  */
 
 export function fmtPoints(n: number): string {
@@ -169,19 +167,15 @@ export function PartInput({
 					</div>
 				</>
 			)}
-			<div className="flex flex-wrap items-center gap-2">
-				<RemarkableCapture
-					disabled={disabled}
-					onSketch={(nextSketch) => onAnswer({ sketch: nextSketch, sketchText: undefined })}
-				/>
-				{sketch && (
+			{sketch && (
+				<div className="flex flex-wrap items-center gap-2">
 					<div data-testid="part-sketch-preview" className="relative inline-flex items-center gap-2 rounded-lg border border-border/70 bg-background p-1.5 pr-2">
 						<img
 							src={`data:${sketch.mimeType};base64,${sketch.thumb}`}
 							alt={`Handwritten thinking for part ${part.id}`}
 							className="h-14 w-auto rounded object-contain bg-white"
 						/>
-						<span className="text-xs text-muted-foreground">reMarkable page attached</span>
+						<span className="text-xs text-muted-foreground">Handwritten page attached</span>
 						{!disabled && (
 							<button
 								type="button"
@@ -193,8 +187,8 @@ export function PartInput({
 							</button>
 						)}
 					</div>
-				)}
-			</div>
+				</div>
+			)}
 			<ConfidencePicker value={answer?.confidence} disabled={disabled} onChange={(confidence) => onAnswer({ confidence })} />
 		</div>
 	);

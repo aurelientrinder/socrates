@@ -1,12 +1,60 @@
 import { randomUUID } from "node:crypto";
+import * as fsSync from "node:fs";
+import * as path from "node:path";
 import type { AssistantMessage, Message, ToolResultMessage, Usage, Tool } from "../../llm/index.ts";
 import { normalizeContext } from "../../llm/index.ts";
 import { Type } from "typebox";
+import { PATHS } from "../../../config.ts";
 import { piEngineFor, type PiEngine, type ThinkingLevel } from "../models.ts";
 import { providerEventObserver, type ProviderEventObserver } from "../provider-events.ts";
 import type { PdfResult, PdfToolInput } from "../../core/contracts.ts";
 import { getHeadless, type HeadlessApi } from "./headless.ts";
 import { pdfExtract, pdfInfo, pdfProbe, pdfSearch, type PdfSearchHit } from "./pdf-ops.ts";
+
+export const PDF_SANDBOX_ERROR = "PDF reader can only read uploaded PDFs from the saved notes library.";
+
+function safeRealpath(target: string): string {
+	try {
+		return fsSync.realpathSync(target);
+	} catch {
+		return path.resolve(target);
+	}
+}
+
+function isStrictlyInside(rootDir: string, targetPath: string): boolean {
+	const rel = path.relative(rootDir, targetPath);
+	return rel !== "" && rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
+}
+
+/** Resolve a PDF path and enforce that it is a `.pdf` strictly inside
+ *  `allowedRoot ?? PATHS.notes` after symlink resolution. Throws
+ *  `PDF_SANDBOX_ERROR` on traversal, out-of-root paths, symlinks escaping
+ *  the root, or non-PDF extensions. */
+export function resolveAllowedPdfPath(inputPath: string, allowedRoot?: string): string {
+	const trimmed = typeof inputPath === "string" ? inputPath.trim() : "";
+	if (!trimmed) throw new Error(PDF_SANDBOX_ERROR);
+
+	const realRoot = safeRealpath(allowedRoot ?? PATHS.notes);
+	const candidate = path.isAbsolute(trimmed) ? path.resolve(trimmed) : path.resolve(realRoot, trimmed);
+
+	let realTarget: string;
+	try {
+		realTarget = fsSync.realpathSync(candidate);
+	} catch {
+		if (!isStrictlyInside(realRoot, candidate)) {
+			throw new Error(PDF_SANDBOX_ERROR);
+		}
+		realTarget = candidate;
+	}
+
+	if (!isStrictlyInside(realRoot, realTarget)) {
+		throw new Error(PDF_SANDBOX_ERROR);
+	}
+	if (path.extname(realTarget).toLowerCase() !== ".pdf") {
+		throw new Error(PDF_SANDBOX_ERROR);
+	}
+	return realTarget;
+}
 
 /**
  * The pdf-reader sub-agent (sources v0, 2026-09): reads a learner-provided
@@ -70,6 +118,8 @@ export interface PdfReaderOptions {
 	maxIterations?: number;
 	/** Debug: raw provider-event recording key (LH_PROVIDER_EVENTS=1). */
 	chatId?: string;
+	/** Test seam: override the sandbox root (defaults to PATHS.notes). */
+	allowedRoot?: string;
 }
 
 export interface PdfReaderInput extends PdfToolInput {}
@@ -166,7 +216,13 @@ export async function runPdfReaderAgent(
 ): Promise<PdfResult> {
 	const headless = opts.headless ?? getHeadless();
 	const maxIterations = opts.maxIterations ?? MAX_ITERATIONS;
-	const pdfPath = input.path;
+	let pdfPath: string;
+	try {
+		pdfPath = resolveAllowedPdfPath(input.path, opts.allowedRoot);
+	} catch (err) {
+		const msg = err instanceof Error ? err.message : PDF_SANDBOX_ERROR;
+		return { path: input.path, question: input.question, brief: `PDF failed: ${msg}`, pagesRead: [], pagesConsulted: [] };
+	}
 
 	// Deterministic upfront failure: unreadable / unparseable
 	// for renders — the brief never starts on a broken source.

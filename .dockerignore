@@ -1,0 +1,13 @@
+.git
+.github
+node_modules
+.next
+data
+dist
+auth.json
+google-calendar.json
+.env
+.env.*
+*.log
+.DS_Store
+coverage

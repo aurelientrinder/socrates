@@ -192,13 +192,8 @@ function NoteRow({ note, cls, onChanged }: { note: SavedNote; cls: LensClass | n
 		}
 	};
 
-	const openFile = async () => {
+	const openFile = () => {
 		setMessage(null);
-		if (window.lh?.openNote) {
-			const result = await window.lh.openNote(note.id);
-			if (!result.ok) setMessage({ tone: "error", text: result.error ?? "Couldn't open the file." });
-			return;
-		}
 		window.open(`/api/notes/${note.id}/file`, "_blank", "noopener");
 	};
 

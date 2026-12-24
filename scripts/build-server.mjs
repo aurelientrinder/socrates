@@ -1,14 +1,13 @@
 /**
- * build-server.mjs — curate the Electron shell's server payload.
+ * build-server.mjs — curate the standalone web server payload.
  *
  * `next build` (output: "standalone") produces .next/standalone/ with
  * server.js + the traced node_modules subset, but leaves two pieces
  * outside that the docs require us to copy: public/ and .next/static/.
  * This script finishes the job and sanity-checks the result — including
  * the exclusion that keeps the repo's real data/ OUT of the bundle
- * (see next.config.ts outputFileTracingExcludes). It also removes two
- * exact build-only paths the tracer sweeps in: old installers and the
- * development Electron runtime. Broad trace exclusions break externals.
+ * (see next.config.ts outputFileTracingExcludes). It also removes
+ * standalone-root dist/ if the tracer sweeps it in.
  */
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -48,9 +47,8 @@ if (exists(leakedData)) {
 }
 
 // 2b) Safety: the repo's dev SECRETS must never ride along either — the
-// same trace sweep that catches data/ shipped the repo-root auth.json
-// (the DEV BYOK key store, 0600) byte-identical into the DMG (caught in
-// the 2026-10-08 payload audit; excluded in next.config.ts — this guard
+// same trace sweep that catches data/ must never ship auth.json or .env*
+// into the standalone payload (excluded in next.config.ts; this guard
 // makes a regression loud instead of silent).
 for (const secret of ["auth.json", ".env", ".env.local"]) {
 	if (exists(path.join(STANDALONE, secret))) {
@@ -60,20 +58,13 @@ for (const secret of ["auth.json", ".env", ".env.local"]) {
 	}
 }
 
-// 2c) Payload curation (2026-10-11): the trace sweep can copy repo-root
-// dist/ (previous installers, recursively) and the development Electron
-// runtime (the demo helper's dev-only require). Neither belongs in the
-// server: packaged helpers use process.execPath, the app's own binary.
-// Remove ONLY these standalone-root paths AFTER tracing — excluding a
-// generic dist/** earlier broke the Gemini SDK's runtime dist/.
-// Never touch ROOT/dist or ROOT/node_modules/electron (the running app
-// and the build runtime); native canvas/resvg packages stay untouched.
-for (const extra of ["dist", path.join("node_modules", "electron")]) {
-	const target = path.join(STANDALONE, extra);
-	if (exists(target)) {
-		fs.rmSync(target, { recursive: true, force: true });
-		console.log(`[build-server] removed build-only payload: ${extra}`);
-	}
+// 2c) Payload curation: remove standalone-root dist/ if the tracer sweeps
+// it in. Excluding a generic dist/** earlier broke the Gemini SDK's runtime
+// dist/. Native canvas/resvg packages stay untouched.
+const extraDist = path.join(STANDALONE, "dist");
+if (exists(extraDist)) {
+	fs.rmSync(extraDist, { recursive: true, force: true });
+	console.log("[build-server] removed build-only payload: dist");
 }
 
 // 3) Sanity: the runtime-read prompt assets must be present (the teacher
